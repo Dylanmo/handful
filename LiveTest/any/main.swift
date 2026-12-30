@@ -33,6 +33,108 @@ struct Target {
 }
 let targets = ["claude": Target(app: ChatApp.all[1]), "chatgpt": Target(app: ChatApp.all[2]), "gemini": Target(app: ChatApp.all[3])]
 
+/// A chat in a browser: ./any.sh web <folder>. gemini.google.com signed out, and a page of our own with a message box, in Chrome for Testing with a fresh profile.
+/// The test copy copies, the test presses ⌘V and drags, just like a person. Never the real Chrome, nothing is signed in, no button of the page is pressed.
+func webTest(_ out: String, _ copy: String) -> Never {
+    let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("handful-web-\(getpid())"), saved = tmp.appendingPathComponent("saved"), profile = tmp.appendingPathComponent("profile")
+    try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
+    let chrome = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PW_CHROME"] ?? NSHomeDirectory() + "/.claude/tools/Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+    let app = chrome.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard Bundle(url: app)?.bundleIdentifier == "com.google.chrome.for.testing" else { print("Chrome for Testing is not here, nothing tested"); exit(3) }
+    // No more test browsers than the Mac can take: 8 by day, 5 from 23:30 to 08:30
+    let count = Process(), pipe = Pipe(); count.executableURL = URL(fileURLWithPath: "/bin/zsh"); count.standardOutput = pipe
+    count.arguments = ["-c", "ps -axo command= | grep -E '^/([^ ]| [^-])*/((chrome-headless-shell|Google Chrome for Testing)( -|$)|(Google Chrome|Chromium) .*--headless)' | grep -v -e '--type=' | wc -l"]
+    try! count.run(); let running = Int(String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 99
+    let time = Calendar.current.dateComponents([.hour, .minute], from: Date()), minute = time.hour! * 60 + time.minute!, most = minute >= 23 * 60 + 30 || minute < 8 * 60 + 30 ? 5 : 8
+    guard running < most else { print("\(running) test browsers run already, the most is \(most): nothing tested"); exit(3) }
+
+    let tag = "handful-check", now = Date()
+    for i in 1...11 { _ = SelfTest.file(saved, "\(tag)-\(i).png", SelfTest.picture(1120, 600, hue: CGFloat(i) / 12, text: "\(i)"), age: Double(i) * 5 + 10, from: now) }      // one series of eleven
+    let page = tmp.appendingPathComponent("chat.html")
+    try! """
+    <!doctype html><meta charset=utf-8><title>hf:ready:0::</title>
+    <style>body{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:#eee;font:14px system-ui}#c{width:660px;margin-bottom:24px;background:#fff;border-radius:24px;padding:16px}#b{min-height:48px;outline:none}</style>
+    <p>A made-up chat page for a test of Handful. Nothing can be sent from here.</p><div id=c><div id=b contenteditable role=textbox aria-multiline=true aria-label="Test message box"></div></div>
+    <script>let n=0;for(const k of ['paste','drop'])b.addEventListener(k,e=>{e.preventDefault();const f=[...(e.clipboardData||e.dataTransfer).files];document.title=`hf:${k}:${f.length}:${f.map(x=>x.name).join('|')}:${++n}`});addEventListener('dragover',e=>e.preventDefault());b.focus()</script>
+    """.write(to: page, atomically: true, encoding: .utf8)
+
+    let before = NSWorkspace.shared.frontmostApplication, clip = Paster.snapshot(), mouse = NSEvent.mouseLocation, top = NSScreen.screens[0].frame.maxY
+    var chat: NSRunningApplication?, copyPid: pid_t = 0
+    func finish() -> Never {
+        if copyPid != 0 { kill(copyPid, SIGTERM) }; if let c = chat { kill(c.processIdentifier, SIGTERM) }
+        Paster.restore(clip); CGWarpMouseCursorPosition(CGPoint(x: mouse.x, y: top - mouse.y)); before?.activate(); spin(1)
+        print((try? String(contentsOf: tmp.appendingPathComponent("said.txt"), encoding: .utf8)) ?? "Handful said nothing"); try? fm.removeItem(at: tmp)
+        print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
+    }
+    func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; finish() } }
+    func inFront() -> Bool { chat != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == chat!.processIdentifier }
+    func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANSI_KeypadEnter else { fatalError("never Return") }; calm(); guard inFront() else { print("      the test browser is not in front, key left out"); bad += 1; return }
+        for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap) } }
+
+    let how = NSWorkspace.OpenConfiguration(); how.activates = true; how.createsNewApplicationInstance = true
+    how.arguments = ["--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--password-store=basic", "--force-renderer-accessibility", "--lang=en-GB", "--window-size=1440,900", "--window-position=40,40", "https://gemini.google.com/app", page.absoluteString]      // two tabs
+    calm(); NSWorkspace.shared.openApplication(at: app, configuration: how) { a, _ in DispatchQueue.main.async { chat = a } }
+    let up = until(25, inFront); ok("Chrome for Testing comes to the front", up != nil, ms(up)); if up == nil { finish() }
+    let root = AXUIElementCreateApplication(chat!.processIdentifier); AXUIElementSetMessagingTimeout(root, 2)
+    func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+    func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
+    func box() -> AXUIElement? { guard let f = get(root, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement; return ChatBox.stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e).size) ? e : nil }
+    func window() -> AXUIElement? { get(root, kAXFocusedWindowAttribute).map { $0 as! AXUIElement } }
+    func title() -> String { window().flatMap { get($0, kAXTitleAttribute) as? String } ?? "" }
+    /// Only a part of our own window: around the message box and the strip.
+    func picture(_ n: String, _ r: CGRect) { guard let w = window() else { return }; let f = r.intersection(frame(w)); let p = Process(); p.launchPath = "/usr/sbin/screencapture"; p.arguments = ["-x", "-R", "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))", "\(out)/\(n).png"]; try? p.run(); p.waitUntilExit() }
+
+    let t = Process(); func openCopy() { t.launchPath = "/usr/bin/open"; t.arguments = ["-n", "-g", copy, "--args", "--demo", tmp.path]; try? t.run(); t.waitUntilExit() }
+    func strip() -> CGRect? { ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).filter { $0[kCGWindowOwnerPID as String] as? pid_t == copyPid }.compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }.first { $0.height == Strip.height && $0.width >= 280 } }
+    func files() -> [String] { ((NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).map(\.lastPathComponent).filter { $0.hasPrefix(tag) } }
+    func showStrip(_ n: String) -> CGRect? { key(kVK_ANSI_S, .maskAlternate); let s = until(3) { strip() != nil }; ok("\(n): ⌥S opens the strip", s != nil, ms(s)); spin(0.4); return strip() }
+    func compare(_ n: String, _ s: CGRect, _ b: CGRect) { let c = s.intersection(b); print("      \(n): strip \(Int(s.width))x\(Int(s.height)) at \(Int(s.minX)),\(Int(s.minY)); typing area \(Int(b.width))x\(Int(b.height)) at \(Int(b.minX)),\(Int(b.minY)); \(c.isNull ? "the strip does not cover it, \(Int(s.minY - b.maxY)) points between them" : "THE STRIP COVERS \(Int(c.height)) of its \(Int(b.height)) points")") }
+
+    // 1. A new chat on the real site
+    let ready = until(30) { box() != nil && title().contains("Gemini") }
+    ok("gemini.google.com, signed out: a new chat opens with the cursor in its message box", ready != nil, ms(ready))
+    openCopy(); _ = until(6) { copyPid = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(path: copy)?.bundleIdentifier ?? "").first?.processIdentifier ?? 0; return copyPid != 0 }; ok("the test copy runs", copyPid != 0); if copyPid == 0 { finish() }; spin(1)
+    if ready != nil, let b = box() {
+        spin(2); let at = frame(b)
+        if let s = showStrip("gemini") {
+            compare("new chat", s, at); picture("web-gemini-strip", s.union(at).insetBy(dx: -90, dy: -70))
+            key(kVK_ANSI_S, .maskAlternate); _ = until(3) { strip() == nil }; spin(0.4); ok("gemini: the cursor is still in the message box after the strip closes", box() != nil)
+        }
+        NSPasteboard.general.clearContents()
+        if showStrip("gemini") != nil {
+            for l in [kVK_ANSI_D, kVK_ANSI_A, kVK_ANSI_S] { key(l); spin(0.15) }; key(kVK_ANSI_C, .maskCommand); let k = until(4) { files().count == 3 }; ok("gemini: three on the clipboard", k != nil, ms(k)); spin(0.4)
+            if box() != nil, k != nil { key(kVK_ANSI_V, .maskCommand); spin(5); picture("web-gemini-after-paste", at.insetBy(dx: -200, dy: -190)); print("      gemini: what ⌘V did is in web-gemini-after-paste.png") }
+        }
+    } else { print("      no message box (a question first, or another screen?): nothing pressed on that page") }
+
+    // 2. A page of our own with the box at the bottom, as in a chat that has begun: what arrives
+    key(kVK_ANSI_2, .maskCommand)
+    let there = until(15) { title().hasPrefix("hf:ready") && box() != nil && inFront() }; ok("our own chat page is there, with the cursor in its box", there != nil, ms(there)); if there == nil { finish() }; spin(1)
+    let at = frame(box()!)
+    func got() -> (kind: String, names: [String])? { let p = title().components(separatedBy: ":"); return p.count > 4 && p[0] == "hf" && p[1] != "ready" ? (p[1], p[3].components(separatedBy: "|")) : nil }
+    func arrive(_ n: String, _ kind: String, _ want: [String]) { let start = Date(); let v = until(8) { got()?.kind == kind && got()?.names == want }; let g = got(); ok(n, v != nil, v != nil ? "\(want.count) in order, \(Int(Date().timeIntervalSince(start) * 1000)) ms" : "got \(g.map { "\($0.kind) \($0.names.count): \($0.names.joined(separator: " "))" } ?? "nothing")") }
+    for (label, letters, want) in [("one", [kVK_ANSI_A], [1]), ("three", [kVK_ANSI_D, kVK_ANSI_A, kVK_ANSI_S], [3, 1, 2])] {
+        NSPasteboard.general.clearContents(); guard let s = showStrip(label) else { continue }; if label == "one" { compare("chat that has begun", s, at); picture("web-page-strip", s.union(at).insetBy(dx: -60, dy: -40)) }
+        for l in letters { key(l); spin(0.15) }; key(kVK_ANSI_C, .maskCommand); let k = until(4) { files().count == want.count }; ok("\(label): \(want.count) on the clipboard", k != nil, ms(k)); if k == nil { continue }; spin(0.3)
+        key(kVK_ANSI_V, .maskCommand); arrive("\(label): ⌘V puts them in the box", "paste", want.map { "\(tag)-\($0).png" })
+    }
+    // All eleven of the series, one more than Gemini takes
+    NSPasteboard.general.clearContents(); if showStrip("eleven") != nil { key(kVK_ANSI_A, .maskCommand); spin(0.3); key(kVK_ANSI_C, .maskCommand); let k = until(4) { files().count == 11 }; ok("eleven: ⌘A and ⌘C put eleven on the clipboard", k != nil, "\(files().count)"); if k != nil { spin(0.3); let want = files(); key(kVK_ANSI_V, .maskCommand); arrive("eleven: ⌘V puts them all in the box", "paste", want) } }
+
+    // 3. Dragging out of the strip: the first card, to the message box
+    func drag(_ a: CGPoint, _ b: CGPoint) { calm()
+        func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); spin(0.05) }
+        post(.mouseMoved, a); spin(0.2); post(.leftMouseDown, a); for i in 1...16 { post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * Double(i) / 16, y: a.y + (b.y - a.y) * Double(i) / 16)) }; spin(0.3); post(.leftMouseDragged, b); spin(0.2); post(.leftMouseUp, b) }
+    if let s = showStrip("drag") {
+        // A card starts 13 points in, under the head of 42 points, and is 72 high
+        drag(CGPoint(x: s.minX + 46, y: s.minY + 83), CGPoint(x: at.midX, y: at.midY))
+        let v = until(8) { got()?.kind == "drop" }; let g = got(); ok("drag: a picture dragged from the strip lands in the box", v != nil && g?.names.count == 1, g.map { "\($0.kind): \($0.names.joined(separator: " "))" } ?? "nothing")
+        spin(0.6); ok("drag: the strip is closed afterwards", strip() == nil); ok("drag: the cursor is still in the box", box() != nil)
+    }
+    finish()
+}
+if CommandLine.arguments.count > 3 && CommandLine.arguments[1] == "web" { webTest(CommandLine.arguments[2], CommandLine.arguments[3]) }
+
 let args = CommandLine.arguments
 guard args.count > 3, let to = targets[args[1]], let bundle = to.app.here() else { print("this app is not on this Mac, nothing tested"); exit(3) }
 let out = args[2], copy = args[3], steps = args.dropFirst(4), fm = FileManager.default
