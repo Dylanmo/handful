@@ -91,6 +91,7 @@ if on(3) {
     let e = Rig("gpt-edge", in: chatgpt); var edge = SelfTest.picture(640, 400, text: "e"); edge.append(Data(count: chatgpt.image - edge.count))
     e.shot("edge.png", edge); var over = edge; over.append(0); e.shot("over.png", over, age: 9); e.copy(["edge.png", "over.png"])
     ok("ChatGPT: exactly 20 MB goes as it is, one byte more gets a smaller copy", e.files.count == 2 && e.files.first?.lastPathComponent == "edge.png" && e.files.first.map(size) == chatgpt.image && e.files.last?.lastPathComponent != "over.png" && e.files.last.map(size) ?? .max <= chatgpt.image && e.files.allSatisfy(readable), e.files.map { "\($0.lastPathComponent) \(size($0))" }.joined(separator: ", ")); e.end()
+    ok("ChatGPT is also asked the way VoiceOver asks, the others are not", ChatBox.asks("com.openai.codex").contains("AXEnhancedUserInterface") && [App.t3, claude.bundles[0], gemini.bundles[0]].allSatisfy { ChatBox.asks($0) == ["AXManualAccessibility"] })
     ok("the old ChatGPT app is ChatGPT too, and the new one wins when both are there", ChatApp.of("com.openai.chat") == chatgpt && chatgpt.here { _ in true } == "com.openai.codex" && chatgpt.here { $0 == "com.openai.chat" } == "com.openai.chat")
 }
 

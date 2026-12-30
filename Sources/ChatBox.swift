@@ -35,8 +35,12 @@ class ChatBox {
         return stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e)?.size ?? .zero) ? e : nil
     }
 
+    /// T3 and Claude are built on Electron and share their layout when asked with AXManualAccessibility. ChatGPT is built on OpenAI's own Chromium, which
+    /// does not know that word: it wants to be asked the way VoiceOver asks (measured 31 Dec 2026). It answers "not implemented" and shares it anyway.
+    static func asks(_ bundle: String) -> [String] { bundle == "com.openai.codex" ? ["AXManualAccessibility", "AXEnhancedUserInterface"] : ["AXManualAccessibility"] }
+    private static func ask(_ a: AXUIElement, _ bundle: String) { asks(bundle).forEach { AXUIElementSetAttributeValue(a, $0 as CFString, kCFBooleanTrue) } }
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
-    func wake(_ pid: pid_t, _ bundle: String = App.t3) { guard Access.may(bundle) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
+    func wake(_ pid: pid_t, _ bundle: String = App.t3) { guard Access.may(bundle) else { return }; work.async { Self.ask(Self.root(pid), bundle) } }
 
     private func look(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
         let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
@@ -72,8 +76,9 @@ class ChatBox {
         guard Access.may(bundle) else { return done(false) }
         let n = stop()
         work.async {
-            let a = Self.root(pid), end = Date().addingTimeInterval(seconds); var ok = false
-            AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            let slow = Self.asks(bundle).count > 1      // ChatGPT needed just over two seconds the first time
+            let a = Self.root(pid), end = Date().addingTimeInterval(slow ? max(seconds, 5) : seconds); var ok = false
+            Self.ask(a, bundle)
             repeat { ok = Self.cursor(a) != nil; if !ok { usleep(80_000) } } while !ok && Date() < end && self.on(n)
             DispatchQueue.main.async { done(ok) }
         }
