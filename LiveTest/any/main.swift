@@ -200,7 +200,7 @@ func claudeFocus() -> Bool {
     return false
 }
 /// The page around the message box. Its address says which part of the app this is. Only the start of a path is ever printed.
-func page() -> AXUIElement? { guard var e = box() else { return nil }; for _ in 0..<60 { if get(e, kAXRoleAttribute) as? String == "AXWebArea" { return e }; guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement }; return nil }
+func page() -> AXUIElement? { guard var e = composer() else { return nil }; for _ in 0..<60 { if get(e, kAXRoleAttribute) as? String == "AXWebArea" { return e }; guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement }; return nil }
 func claudeOnlyChat() {
     let u = page().flatMap { get($0, "AXURL") as? URL }, shape = u.map { "\($0.scheme ?? "")://\($0.host ?? "")/\($0.pathComponents.dropFirst().first ?? "")" } ?? "no address"
     ok("Claude: this is the page of a new normal chat", u?.path == "/new", shape)
