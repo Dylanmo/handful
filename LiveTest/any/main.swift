@@ -178,8 +178,14 @@ func chatgpt() -> Never {
     key(kVK_ANSI_K, .maskCommand); spin(1.2)
     if let f = get(root, kAXFocusedUIElementAttribute) { let e = f as! AXUIElement; print("      after ⌘K the cursor is in: \(get(e, kAXRoleAttribute) as? String ?? "?"), \(Int(frame(e).width)) wide, a search field: \((get(e, "AXPlaceholderValue") as? String ?? "").hasPrefix("Search")); Handful would see a message box: \(box() != nil)") }
     key(kVK_Escape); ok("Esc: back in the message box", until(3) { box() != nil && empty() } != nil)
-    guard steps.contains("all"), bad == 0 else { finish() }
+    guard steps.contains("all"), bad == 0 else { if bad == 0 { link() }; finish() }
 
+    /// A new ordinary chat without any permission, for ⌥⇧X: the app's own link. Only tried when the box already says Ask ChatGPT, so it switches nothing.
+    func link() {
+        NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=chat")!); spin(2.5)
+        var w: [String] = []; inCard { e, _, t, _, _ in w.append(t); for k in [kAXValueAttribute as String, "AXPlaceholderValue"] { if let s = get(e, k) as? String { w.append(s) } } }
+        ok("the link codex://threads/new?mode=chat opens a new empty chat with the cursor in its box", box() != nil && empty() && w.joined().contains("Ask ChatGPT") && window().maxY - (card().map(frame)?.maxY ?? window().maxY) >= 160)
+    }
     // 4. Pick in the strip, copy, ⌘V
     func round(_ letters: [Int], _ want: [Int], _ n: String) -> Bool {
         let before = bad; NSPasteboard.general.clearContents(); key(kVK_ANSI_S, .maskAlternate); guard until(3, { strip() != nil }) != nil else { ok("\(n): the strip opens", false); return false }; spin(0.4)
@@ -224,6 +230,7 @@ func chatgpt() -> Never {
         } else { ok("drag: the strip opens", false) }
     }
     print("      \(used) of 15 files used so far")
+    if empty() { link() }
     finish()
 }
 
