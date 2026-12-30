@@ -1,0 +1,198 @@
+import AppKit
+
+/// Checks that need no permission, touch no real screenshot and never use the real clipboard: Handful --selftest
+enum SelfTest {
+    final class Host: StripHost {
+        var log: [String] = [], peeked: Shot?, targetName = "T3"
+        func n(_ s: [Shot]) -> String { s.map { $0.url.deletingPathExtension().lastPathComponent }.joined(separator: ",") }
+        func paste(_ s: [Shot]) { log.append("paste " + n(s)) }
+        func copy(_ s: [Shot]) { log.append("copy " + n(s)) }
+        func dropped(_ s: [Shot]) {}
+        func files(for s: [Shot]) -> [URL] { s.map(\.url) }
+        func peek(_ s: Shot?) { peeked = s }
+        var peeking: Bool { peeked != nil }
+        func close() { log.append("close") }
+        func usedIn(_ s: Shot) -> String? { ["e.png", "g.png"].contains(s.url.lastPathComponent) ? "T3" : nil }
+        func showKeys() { log.append("keys") }
+        func menu(for s: Shot) -> NSMenu { NSMenu() }
+    }
+    static let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("handful-test-\(getpid())")
+
+    static func picture(_ w: Int, _ h: Int, noise: Bool = false, hue: CGFloat = 0.5, text: String = "") -> Data {
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32)!
+        if noise { arc4random_buf(r.bitmapData!, w * h * 4); for i in stride(from: 3, to: w * h * 4, by: 4) { r.bitmapData![i] = 255 } }
+        else {
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+            NSColor(hue: hue, saturation: 0.35, brightness: 0.95, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+            NSColor.white.setFill(); NSRect(x: w / 8, y: h / 8, width: w * 3 / 4, height: h * 3 / 4).fill()
+            Look.text(text, CGFloat(h) / 5, .bold, .black).draw(at: NSPoint(x: w / 6, y: h / 3)); NSGraphicsContext.restoreGraphicsState()
+        }
+        return r.representation(using: .png, properties: [:])!
+    }
+    static func file(_ folder: URL, _ name: String, _ data: Data, age: TimeInterval, from now: Date) -> URL {
+        let u = folder.appendingPathComponent(name); try! data.write(to: u)
+        try! FileManager.default.setAttributes([.creationDate: now.addingTimeInterval(-age), .modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: u.path); return u
+    }
+
+    static func run() -> Never {
+        _ = NSApplication.shared
+        var bad = 0
+        func ok(_ n: String, _ c: Bool) { print((c ? "PASS " : "FAIL ") + n); if !c { bad += 1 } }
+        let fm = FileManager.default, saved = tmp.appendingPathComponent("saved"); try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
+        let suite = "handful.test.\(getpid())", defs = UserDefaults(suiteName: suite)!
+        let store = Store(savedFolder: saved, base: tmp.appendingPathComponent("base"), defaults: defs)
+        let now = Calendar.current.date(bySettingHour: 15, minute: 0, second: 0, of: Date())!, small = picture(80, 50)
+
+        // Clipboard: pictures yes, text and web pictures no
+        func T(_ s: String...) -> [NSPasteboard.PasteboardType] { s.map { .init($0) } }
+        ok("bare picture counts as screenshot", ClipboardWatcher.isScreenshot(T("public.png")) && ClipboardWatcher.isScreenshot(T("public.tiff", "public.png")))
+        ok("text, files and web pictures do not", ![T("public.utf8-plain-text"), T("public.file-url", "public.png"), T("public.html", "public.png")].contains { ClipboardWatcher.isScreenshot($0) })
+        let board = NSPasteboard(name: .init(suite)); board.clearContents()
+        let w = ClipboardWatcher(board: board); var got = 0; w.onPicture = { _ in got += 1 }
+        func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        board.clearContents(); board.setData(small, forType: .png); w.check(); spin(0.2); ok("new clipboard picture is caught", got == 1)
+        w.check(); spin(0.1); ok("same picture is caught once", got == 1)
+        board.clearContents(); board.setString("secret", forType: .string); w.check(); spin(0.1); ok("text is left alone", got == 1)
+
+        // Paste: several files, in order, and the old clipboard comes back
+        let trio = ["1", "2", "3"].map { file(tmp, "\($0).png", small, age: 0, from: now) }
+        board.clearContents(); board.setString("old text", forType: .string); let old = Paster.snapshot(board)
+        Paster.write(trio, to: board); w.ignoreCurrent(); w.check(); spin(0.1)
+        ok("three files on the clipboard, in order", (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(\.lastPathComponent) == ["1.png", "2.png", "3.png"])
+        ok("does not catch its own paste", got == 1)
+        Paster.restore(old, to: board); ok("old clipboard comes back", board.string(forType: .string) == "old text"); board.releaseGlobally()
+
+        // Storage
+        let u = store.saveClipboard(png: small)!, u2 = store.saveClipboard(png: small)!
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        ok("name has the normal year, not the Thai one", u.lastPathComponent.hasPrefix("Clipboard \(year)-")); ok("two in one second both stay", u != u2)
+        try! fm.removeItem(at: u); try! fm.removeItem(at: u2)
+        _ = file(saved, "Screenshot 2569-12-18.png", small, age: 9 * 86400, from: now); _ = file(saved, "a.png", small, age: 60, from: now); _ = file(saved, "film.mov", small, age: 5, from: now)
+        ok("sorted by time, not by name; no films", store.recent().map(\.url.lastPathComponent) == ["a.png", "Screenshot 2569-12-18.png"])
+        let desk = tmp.appendingPathComponent("Desktop"); try! fm.createDirectory(at: desk, withIntermediateDirectories: true)
+        let real = file(desk, "shot.png", small, age: 20, from: now); _ = file(desk, "holiday.png", small, age: 10, from: now); setxattr(real.path, "com.apple.metadata:kMDItemIsScreenCapture", "1", 1, 0, 0)
+        ok("on the Desktop only real screenshots count", Store(savedFolder: desk, base: tmp.appendingPathComponent("base2"), defaults: defs).recent().map(\.url.lastPathComponent) == ["shot.png"])
+        let c1 = file(store.clipFolder, "old.png", small, age: 2.1 * 86400, from: now), c2 = file(store.clipFolder, "young.png", small, age: 1.9 * 86400, from: now), c3 = file(store.clipFolder, "keep.png", small, age: 1.8 * 86400, from: now)
+        store.keep(store.recent().first { $0.url.lastPathComponent == "keep.png" }!)
+        ok("Keep moves it out of the clean-up", store.recent().contains { $0.url.lastPathComponent == "keep.png" && store.isKept($0) })
+        let gone = store.tidy(now: now.addingTimeInterval(3600)) { try? fm.removeItem(at: $0) }
+        ok("after 2 days only the clipboard one goes", gone == 1 && !fm.fileExists(atPath: c1.path) && fm.fileExists(atPath: c2.path) && !fm.fileExists(atPath: c3.path))
+        ok("kept and saved ones stay", Set(store.recent().map(\.url.lastPathComponent)) == ["a.png", "Screenshot 2569-12-18.png", "young.png", "keep.png"])
+        store.markUsed([store.recent()[0]], app: "T3"); ok("remembers it was used in T3", store.usedIn(store.recent()[0]) == "T3" && store.usedIn(store.recent()[1]) == nil)
+
+        // Limits
+        let big = file(tmp, "big.png", picture(2100, 2100, noise: true), age: 0, from: now), n = try! big.resourceValues(forKeys: [.fileSizeKey]).fileSize!
+        let cache = tmp.appendingPathComponent("cache"), one = Store.fitted([Shot(url: big, date: now, bytes: n, fromClipboard: false)], cache: cache)[0]
+        ok("over 10 MB (\(n / 1_048_576) MB) gets a copy that fits", n > Limits.image && one != big && (try! one.resourceValues(forKeys: [.fileSizeKey]).fileSize!) <= Limits.image)
+        ok("the original is untouched", (try! big.resourceValues(forKeys: [.fileSizeKey]).fileSize!) == n)
+        ok("under 10 MB goes in as it is", Store.fitted([Shot(url: trio[0], date: now, bytes: small.count, fromClipboard: true)], cache: cache) == [trio[0]])
+        let nine = file(tmp, "nine.png", picture(1650, 1650, noise: true), age: 0, from: now), m = try! nine.resourceValues(forKeys: [.fileSizeKey]).fileSize!
+        let pile = Store.fitted(Array(repeating: Shot(url: nine, date: now, bytes: m, fromClipboard: false), count: 10), cache: cache)
+        ok("ten of \(m / 1_048_576) MB fit in 80 MB", m <= Limits.image && m * 10 > Limits.message && pile.map { try! $0.resourceValues(forKeys: [.fileSizeKey]).fileSize! }.reduce(0, +) <= Limits.message)
+
+        // The strip
+        func shot(_ s: String, _ min: Double) -> Shot { Shot(url: tmp.appendingPathComponent(s + ".png"), date: now.addingTimeInterval(-min * 60), bytes: 1, fromClipboard: true) }
+        let shots = [shot("a", 1), shot("b", 20), shot("c", 21), shot("d", 22), shot("e", 60), shot("f", 90), shot("g", 1500)]
+        let g = Store.groups(shots, now: now)
+        ok("groups: just now, a series, this afternoon, yesterday", g.map(\.title) == ["Just now", "14:38", "This afternoon", "Yesterday"] && g.map(\.burst) == [false, true, false, false])
+        let host = Host(), s = Strip(width: 900, host: host); s.show(shots, now: now)
+        func key(_ c: UInt16, _ f: NSEvent.ModifierFlags = []) { s.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)!) }
+        key(36); ok("Return alone pastes the newest", host.log.last == "paste a")
+        s.toggle(shots[4]); s.toggle(shots[0]); key(36); ok("pastes in the order you picked", host.log.last == "paste e,a")
+        s.toggle(shots[4]); ok("click again takes it out", s.picked == [shots[0]]); s.clear()
+        s.pickAll(g[1]); key(36); ok("Pick all follows the time they were taken", host.log.last == "paste d,c,b"); s.clear()
+        s.toggle(shots[1]); s.toggle(shots[4], range: true); ok("shift-click takes the row", s.picked.count == 4); s.clear()
+        s.show(shots, now: now); key(124); key(49); ok("Space looks at the one in focus", host.peeked == shots[1]); key(53); ok("Esc first closes the preview", host.peeked == nil && host.log.last != "close"); key(53); ok("then the strip", host.log.last == "close")
+        key(124, .shift); ok("shift and arrow picks", s.picked == [shots[1], shots[2]]); key(8, .command); ok("Command C copies", host.log.last == "copy b,c")
+
+        // Every other key
+        s.show(shots, now: now); s.clear(); key(2); key(0); ok("letters pick: D then A", s.picked == [shots[2], shots[0]]); key(2); ok("the same letter takes it out", s.picked == [shots[0]])
+        key(3, .option); ok("Option still held down after ⌥S does not matter", s.picked == [shots[0], shots[3]]); s.clear()
+        key(1, .shift); ok("Shift and a letter adds straight away", host.log.last == "paste b")
+        key(37); ok("a letter without a screenshot does nothing", s.picked.isEmpty)
+        key(0, .command); ok("Command A picks the whole series", s.picked == [shots[3], shots[2], shots[1]]); key(51); ok("Backspace only empties the picks", s.picked.isEmpty && s.all.count == shots.count)
+        key(124); key(124); key(126); ok("arrows walk, up picks", s.picked == [shots[2]]); key(44); ok("? shows the keys", host.log.last == "keys"); s.clear()
+
+        // Real mouse events on a real card
+        let win = Panel(size: s.frame.size); win.contentView = s; s.layoutSubtreeIfNeeded()
+        func cards(_ v: NSView) -> [Card] { v.subviews.flatMap { ($0 as? Card).map { [$0] } ?? cards($0) } }
+        func press(_ i: Int, _ n: Int, _ f: NSEvent.ModifierFlags = [], eye: Bool = false) {
+            let c = cards(s).first { $0.shot == shots[i] }!, at = c.convert(eye ? NSPoint(x: c.eye.midX, y: c.eye.midY) : NSPoint(x: c.picture.minX + 8, y: c.picture.midY), to: nil)
+            for k in 1...n { for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { let e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: f, timestamp: 0, windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: k, pressure: 1)!; t == .leftMouseDown ? c.mouseDown(with: e) : c.mouseUp(with: e) } }
+        }
+        press(2, 2); ok("double-click adds that one", host.log.last == "paste c"); s.clear()
+        press(4, 1); press(0, 1); press(2, 2); ok("double-click takes along what was picked", host.log.last == "paste e,a,c"); s.clear()
+        press(4, 1); press(0, 1); press(4, 2); ok("double-click on a picked one keeps the order", host.log.last == "paste e,a"); s.clear()
+        // The way macOS delivers keys: through the window
+        win.makeFirstResponder(s); func send(_ c: UInt16, _ ch: String) { win.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: win.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: c)!) }
+        send(49, " "); ok("Space through the window opens the preview", host.peeked != nil); send(53, "\u{1b}"); ok("Esc closes it", host.peeked == nil && host.log.last != "close"); send(53, "\u{1b}"); ok("Esc again closes the strip", host.log.last == "close"); s.clear()
+        host.log.append("-"); key(13, .command); ok("Command W closes too", host.log.last == "close")
+        let before = host.log.count; press(3, 1); ok("one click only picks", s.picked == [shots[3]] && host.log.count == before); s.clear()
+        press(3, 1, eye: true); ok("the looking glass looks, and does not pick", host.peeked == shots[3] && s.picked.isEmpty); host.peeked = nil
+
+        // Shapes
+        ok("tall, wide and normal keep their shape", Card.shape(NSSize(width: 390, height: 780)) == NSSize(width: 36, height: 72) && Card.shape(NSSize(width: 2000, height: 200)) == NSSize(width: 209, height: 21) && Card.shape(NSSize(width: 1600, height: 1000)) == NSSize(width: 115, height: 72))
+        ok("a very thin one stays big enough to click", Card.shape(NSSize(width: 60, height: 2000)).width == 34)
+
+        // T3's message box: numbers read from the real app on 30 Dec 2026
+        let up = [CGRect(x: 120, y: 1274, width: 1012, height: 67), CGRect(x: 120, y: 1274, width: 1012, height: 67), CGRect(x: 97, y: 1251, width: 1058, height: 102), CGRect(x: 96, y: 1250, width: 1060, height: 162), CGRect(x: 96, y: 1250, width: 1060, height: 162), CGRect(x: 96, y: 1201, width: 1060, height: 211), CGRect(x: 96, y: 1201, width: 1060, height: 239), CGRect(x: 0, y: 1189, width: 1252, height: 251), CGRect(x: 0, y: 75, width: 1252, height: 1365)]
+        let box = ChatBox.around(CGRect(x: 115, y: 1269, width: 1023, height: 78), up)
+        ok("finds the message box itself, not the drawer on top", box.map { $0.minX == 96 && $0.minY == 1250 && $0.width == 1060 } ?? false)
+        ok("the strip sits on it, 22 px in on both sides", App.dock(NSRect(x: 96, y: 28, width: 1060, height: 162)) == NSRect(x: 118, y: 189, width: 1016, height: Strip.height))
+
+        // Shortcuts
+        func ev(_ c: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)! }
+        ok("⌥S and ⌥⇧S read right", Combo.open.label == "⌥S" && Combo.newest.label == "⌥⇧S"); ok("a bare letter is refused, a function key is fine", Combo(ev(1, [])) == nil && Combo(ev(1, .shift)) == nil && Combo(ev(96, []))?.label == "F5")
+        Shortcut.open.save(Combo(key: 5, mods: 256), defs); ok("a changed shortcut is remembered", Shortcut.open.combo(defs).label == "⌘G" && Shortcut.newest.combo(defs) == .newest); Shortcut.open.save(nil, defs); ok("and goes back to normal", Shortcut.open.combo(defs) == .open)
+        let hk = HotKeys(); ok("macOS accepts ⌥S and ⌥⇧S", hk.set(1, .open) {} && hk.set(2, .newest) {}); hk.drop(1); hk.drop(2)
+        var asked: [Combo?] = [], paused = false; let kw = KeysWindow(changed: { asked.append($1); return true }, pause: { paused = $0 })
+        func button(_ v: NSView, _ t: Int) -> NSButton? { (v as? NSButton).flatMap { $0.tag == t ? $0 : nil } ?? v.subviews.lazy.compactMap { button($0, t) }.first }
+        button(kw.contentView!, 1)?.performClick(nil); ok("recording lets go of the old keys first", paused); kw.take(ev(1, [])); ok("and waits for a good one", paused && asked.isEmpty); kw.take(ev(5, [.command, .option])); ok("then takes it", !paused && asked == [Combo(key: 5, mods: 256 | 2048)])
+
+        // Which macOS, which advice
+        func v(_ a: Int, _ b: Int) -> OperatingSystemVersion { OperatingSystemVersion(majorVersion: a, minorVersion: b, patchVersion: 0) }
+        ok("macOS 15 and 26: Accessibility", [v(15, 4), v(26, 6)].allSatisfy { Access.era($0) == .classic } && Access.steps(.classic)[1].contains("Accessibility"))
+        ok("macOS 27.0 to 27.2: Device Control and Data Access", [v(27, 0), v(27, 2)].allSatisfy { Access.era($0) == .device } && Access.steps(.device)[1].contains("Device Control and Data Access"))
+        ok("macOS 27.3 and later: System & App Protection Override", [v(27, 3), v(27, 10), v(28, 0)].allSatisfy { Access.era($0) == .perApp } && Access.steps(.perApp)[1].contains("System & App Protection Override"))
+        var yes = false; let gw = GuideWindow(bundle: App.t3, may: { yes }); ok("the guide starts with: not allowed", !gw.allowed); yes = true; gw.look(); ok("and sees the OK by itself", gw.allowed)
+
+        // Place on a full screen T3 (2560 x 1440) and near an edge
+        let full = NSRect(x: 0, y: 0, width: 2560, height: 1440); let size = NSSize(width: 1060, height: Strip.height)
+        ok("a loose card sits in the middle", App.place(size, over: full) == NSPoint(x: 750, y: 170))
+        ok("never leaves the screen", App.keep(NSPoint(x: 2400, y: -90), size: size, in: full) == NSPoint(x: 1492, y: 8))
+
+        try? fm.removeItem(at: tmp); defs.removePersistentDomain(forName: suite)
+        print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
+    }
+
+    /// Draws the states with sample pictures to PNGs in a folder, without showing anything on screen.
+    static func render(to path: String) -> Never {
+        _ = NSApplication.shared
+        let fm = FileManager.default; try! fm.createDirectory(at: tmp, withIntermediateDirectories: true); try! fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+        let now = Calendar.current.date(bySettingHour: 10, minute: 14, second: 0, of: Date())!
+        let shots = [("a", 1.0, 1120, 600), ("b", 5, 390, 780), ("c", 5.5, 390, 780), ("d", 6, 390, 780), ("e", 50, 1600, 180), ("f", 90, 1280, 800), ("g", 100, 300, 1500), ("h", 800, 900, 900), ("i", 2000, 1400, 500), ("j", 3000, 800, 700)].enumerated().map { i, v -> Shot in
+            Shot(url: file(tmp, v.0 + ".png", picture(v.2, v.3, hue: CGFloat(i) / 10, text: v.0.uppercased()), age: v.1 * 60, from: now), date: now.addingTimeInterval(-v.1 * 60), bytes: 1, fromClipboard: i != 4)
+        }
+        func save(_ v: NSView, _ name: String, dark: Bool) {
+            let win = Panel(size: v.frame.size); win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); win.contentView = v; v.layoutSubtreeIfNeeded()
+            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
+        }
+        let host = Host()
+        func strip(_ w: CGFloat, docked: Bool = true) -> Strip { let s = Strip(width: w, host: host, loadNow: true); s.docked = docked; s.show(shots, now: now); return s }
+        for dark in [false, true] {
+            let d = dark ? "dark" : "light"
+            save(strip(1016), "open-\(d)", dark: dark)
+            let p = strip(1016); p.toggle(shots[3]); p.toggle(shots[2]); p.toggle(shots[7]); save(p, "picked-\(d)", dark: dark)
+            let n = strip(480); n.toggle(shots[1]); save(n, "narrow-\(d)", dark: dark)
+            host.targetName = "Mail"; let m = strip(692, docked: false); m.toggle(shots[0]); save(m, "mail-\(d)", dark: dark); host.targetName = "T3"
+            save(App.preview(shots[0], room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark)
+            for (n, e, ver) in [("26", Access.Era.classic, OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 0)), ("272", .device, OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)), ("273", .perApp, OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))] {
+                let g = GuideWindow(bundle: App.t3, era: e, version: ver, may: { dark }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded()
+                let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide\(n)-\(d).png"))
+            }
+            let k = KeysWindow(changed: { _, _ in true }, pause: { _ in }); k.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = k.contentView!; v.layoutSubtreeIfNeeded()
+            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("keys-\(d).png"))
+        }
+        try? fm.removeItem(at: tmp); exit(0)
+    }
+}

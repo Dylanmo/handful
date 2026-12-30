@@ -1,0 +1,4 @@
+build/
+build.log
+local.env
+.DS_Store

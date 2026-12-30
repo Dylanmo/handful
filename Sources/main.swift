@@ -1,0 +1,25 @@
+import AppKit
+import ServiceManagement
+let args = CommandLine.arguments
+if args.contains("--selftest") { SelfTest.run() }
+if let i = args.firstIndex(of: "--render"), args.count > i + 1 { SelfTest.render(to: args[i + 1]) }
+// What this Mac allows, for support: open -n -g Handful.app --args --status <file>
+if let i = args.firstIndex(of: "--status"), args.count > i + 1 {
+    let v = ProcessInfo.processInfo.operatingSystemVersion
+    let s = "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)\npage: \(Access.page(Access.era()))\nmay work with T3: \(Access.may(App.t3))\nmay work with all apps: \(Access.everywhere)\nopens at login: \(SMAppService.mainApp.status == .enabled)\n"
+    try? s.write(toFile: args[i + 1], atomically: true, encoding: .utf8); exit(0)
+}
+let app = NSApplication.shared
+var delegate = App()
+// Own samples and own settings, for a demo or a test: --demo <folder with a "saved" folder in it>
+if let i = args.firstIndex(of: "--demo"), args.count > i + 1 {
+    let d = URL(fileURLWithPath: args[i + 1]), p = UserDefaults(suiteName: "handful.demo")!
+    p.removePersistentDomain(forName: "handful.demo"); p.set(true, forKey: "started"); p.set(true, forKey: "guided")
+    // The test reads which keys arrived. Only in a demo, never in normal use.
+    let log = d.appendingPathComponent("keys.txt"); var seen: [String] = []
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in seen.append("\(e.keyCode)"); try? seen.joined(separator: " ").write(to: log, atomically: true, encoding: .utf8); return e }
+    delegate = App(store: Store(savedFolder: d.appendingPathComponent("saved"), base: d.appendingPathComponent("base"), defaults: p), prefs: p)
+}
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

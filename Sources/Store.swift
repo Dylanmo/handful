@@ -1,0 +1,162 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+struct Shot: Equatable {
+    let url: URL
+    let date: Date
+    let bytes: Int
+    let fromClipboard: Bool
+}
+
+struct Group: Equatable {
+    var title: String
+    var shots: [Shot]      // newest first
+    var burst: Bool
+}
+
+enum Limits {              // T3 Code 0.1.18: per image and per message
+    static let image = 10 * 1024 * 1024
+    static let message = 80 * 1024 * 1024
+}
+
+/// Knows which screenshots exist: the Mac's own screenshot folder (read only) and Handful's clipboard folder.
+final class Store {
+    static let burstGap: TimeInterval = 180
+    static let keepDays = 2.0
+    static let shown = 40
+
+    let savedFolder: URL
+    let clipFolder: URL
+    let keptFolder: URL
+    private let defaults: UserDefaults
+
+    init(savedFolder: URL? = nil, base: URL? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let set = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String
+        self.savedFolder = savedFolder ?? URL(fileURLWithPath: ((set ?? home.path + "/Desktop") as NSString).expandingTildeInPath)
+        let b = base ?? home.appendingPathComponent("Library/Application Support/Handful")
+        clipFolder = b.appendingPathComponent("Clipboard")
+        keptFolder = b.appendingPathComponent("Kept")
+        for f in [clipFolder, keptFolder] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+    }
+
+    /// Newest first, by the time the file was made. Never by name: a Thai calendar puts 2569 in the name.
+    func recent() -> [Shot] {
+        let all = list(savedFolder, clip: false) + list(clipFolder, clip: true) + list(keptFolder, clip: true)
+        return Array(all.sorted { $0.date > $1.date }.prefix(Self.shown))
+    }
+
+    /// macOS marks its own screenshots. On the Desktop (the standard place) other pictures lie around too, so there only marked ones count.
+    static func marked(_ u: URL) -> Bool { getxattr(u.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 }
+
+    private func list(_ folder: URL, clip: Bool) -> [Shot] {
+        let onlyMarked = !clip && folder.lastPathComponent == "Desktop"
+        let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        return files.compactMap { u in
+            guard ["png", "jpg", "jpeg", "heic", "webp"].contains(u.pathExtension.lowercased()),
+                  let v = try? u.resourceValues(forKeys: keys), let d = v.creationDate, !onlyMarked || Self.marked(u) else { return nil }
+            return Shot(url: u, date: d, bytes: v.fileSize ?? 0, fromClipboard: clip)
+        }
+    }
+
+    // MARK: Clipboard pictures
+
+    static func stamp(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return f.string(from: d)
+    }
+
+    @discardableResult
+    func saveClipboard(png: Data, at date: Date = Date()) -> URL? {
+        let name = "Clipboard \(Self.stamp(date))"
+        var u = clipFolder.appendingPathComponent(name + ".png"), n = 2
+        while FileManager.default.fileExists(atPath: u.path) { u = clipFolder.appendingPathComponent("\(name) \(n).png"); n += 1 }
+        do { try png.write(to: u, options: .atomic); return u } catch { NSLog("Handful: could not save clipboard picture: \(error)"); return nil }
+    }
+
+    /// Clipboard pictures older than two days go to the Trash. Saved screenshots and kept ones are never touched.
+    @discardableResult
+    func tidy(now: Date = Date(), remove: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> Int {
+        let old = list(clipFolder, clip: true).filter { now.timeIntervalSince($0.date) > Self.keepDays * 86400 }
+        old.forEach { remove($0.url) }
+        return old.count
+    }
+
+    func keep(_ s: Shot) {
+        guard inFolder(s, clipFolder) else { return }
+        try? FileManager.default.moveItem(at: s.url, to: keptFolder.appendingPathComponent(s.url.lastPathComponent))
+    }
+    func isKept(_ s: Shot) -> Bool { inFolder(s, keptFolder) }
+    private func inFolder(_ s: Shot, _ f: URL) -> Bool { s.url.deletingLastPathComponent().resolvingSymlinksInPath().path == f.resolvingSymlinksInPath().path }
+
+    // MARK: Used marks
+
+    func usedIn(_ s: Shot) -> String? { (defaults.dictionary(forKey: "used") as? [String: String])?[s.url.lastPathComponent] }
+    func markUsed(_ shots: [Shot], app: String) {
+        var u = (defaults.dictionary(forKey: "used") as? [String: String]) ?? [:]
+        if u.count > 400 { let live = Set(recent().map(\.url.lastPathComponent)); u = u.filter { live.contains($0.key) } }
+        shots.forEach { u[$0.url.lastPathComponent] = app }
+        defaults.set(u, forKey: "used")
+    }
+
+    // MARK: Groups
+
+    static func groups(_ shots: [Shot], now: Date = Date(), calendar: Calendar = .current) -> [Group] {
+        var clusters: [[Shot]] = []
+        for s in shots {
+            if let last = clusters.last?.last, last.date.timeIntervalSince(s.date) < burstGap { clusters[clusters.count - 1].append(s) }
+            else { clusters.append([s]) }
+        }
+        let time = DateFormatter(); time.locale = Locale(identifier: "en_GB"); time.timeZone = calendar.timeZone; time.dateFormat = "HH:mm"
+        let day = DateFormatter(); day.locale = Locale(identifier: "en_GB"); day.calendar = Calendar(identifier: .gregorian); day.timeZone = calendar.timeZone; day.dateFormat = "EEE d MMM"
+        func name(_ d: Date, single: Bool) -> String {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0
+            if days > 0 { return days == 1 ? "Yesterday" : day.string(from: d) }
+            if single, now.timeIntervalSince(d) < 600 { return "Just now" }
+            let h = calendar.component(.hour, from: d); return h < 12 ? "This morning" : h < 18 ? "This afternoon" : "This evening"
+        }
+        var out: [Group] = []
+        for c in clusters {
+            let label = name(c[0].date, single: c.count == 1), today = calendar.isDate(c[0].date, inSameDayAs: now)
+            if c.count > 1 { out.append(Group(title: (today ? "" : label + " ") + time.string(from: c[c.count - 1].date), shots: c, burst: true)) }
+            else if let l = out.last, !l.burst, l.title == label { out[out.count - 1].shots += c }
+            else { out.append(Group(title: label, shots: c, burst: false)) }
+        }
+        return out
+    }
+
+    // MARK: Fit T3's limits
+
+    /// Files as they are. Only a picture over 10 MB, or a pile over 80 MB, gets smaller copies.
+    static func fitted(_ shots: [Shot], cache: URL) -> [URL] {
+        var urls = shots.map { $0.bytes > Limits.image ? smaller($0.url, cache: cache) : $0.url }
+        func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+        if urls.map(size).reduce(0, +) > Limits.message {
+            urls = urls.map { size($0) > 1_000_000 ? smaller($0, cache: cache, sides: [2560], jpegOnly: true) : $0 }
+        }
+        return urls
+    }
+
+    static func smaller(_ url: URL, cache: URL, sides: [Int] = [3840, 2560], jpegOnly: Bool = false) -> URL {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return url }
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let base = url.deletingPathExtension().lastPathComponent
+        for side in sides {
+            let opt: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceCreateThumbnailWithTransform: true]
+            guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opt as CFDictionary) else { continue }
+            for (type, ext) in jpegOnly ? [(UTType.jpeg, "jpg")] : [(UTType.png, "png"), (UTType.jpeg, "jpg")] {
+                let out = cache.appendingPathComponent("\(base) (\(side)).\(ext)")
+                guard let dst = CGImageDestinationCreateWithURL(out as CFURL, type.identifier as CFString, 1, nil) else { continue }
+                CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+                if CGImageDestinationFinalize(dst), let n = try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize, n <= Limits.image { return out }
+            }
+        }
+        return url
+    }
+}

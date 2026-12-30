@@ -1,0 +1,71 @@
+import AppKit
+import ApplicationServices
+
+/// Where T3's message box is on the screen, so the strip can grow out of it, and a way to put the cursor in it.
+/// T3 shares this only when asked (AXManualAccessibility). Handful reads places and kinds of things, never text.
+final class ChatBox {
+    struct Spot { let box: NSRect; fileprivate let text: AXUIElement }
+    private let work = DispatchQueue(label: "handful.chatbox", qos: .userInitiated)
+    private var last: Spot?     // only touched on `work`
+
+    private static func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil }
+    private static func frame(_ e: AXUIElement) -> CGRect? {
+        guard let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) else { return nil }
+        var a = CGPoint.zero, b = CGSize.zero; AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b)
+        return b.width > 0 && b.height > 0 ? CGRect(origin: a, size: b) : nil
+    }
+    private static func root(_ pid: pid_t) -> AXUIElement { let a = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(a, 1); return a }
+    private static func field(_ e: AXUIElement, _ until: Date) -> AXUIElement? {
+        if Date() > until { return nil }
+        if get(e, kAXRoleAttribute) as? String == kAXTextAreaRole { return (get(e, "AXDOMClassList") as? [String])?.contains { $0.hasPrefix("composer") } == true ? e : nil }
+        for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).reversed() { if let f = field(c, until) { return f } }
+        return nil
+    }
+
+    /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
+    func wake(_ pid: pid_t) { guard Access.may(App.t3) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
+
+    private func search(_ pid: pid_t, _ seconds: Double) -> Spot? {
+        let a = Self.root(pid), end = Date().addingTimeInterval(seconds)
+        AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        repeat {
+            if let w = Self.get(a, kAXFocusedWindowAttribute) ?? Self.get(a, kAXMainWindowAttribute), let t = Self.field(w as! AXUIElement, end), let s = Self.measure(t) { last = s; return s }
+            usleep(60_000)
+        } while Date() < end
+        last = nil; return nil
+    }
+    /// The card is the first thing around the text that is clearly wider, with its thin border. T3's own drawers and tabs on top do not count: the strip covers those while it is open.
+    static func around(_ text: CGRect, _ parents: [CGRect]) -> CGRect? {
+        guard let i = parents.firstIndex(where: { $0.width >= text.width + 24 }) else { return nil }
+        let card = parents[i]
+        return parents[i...].prefix { abs($0.width - card.width) <= 4 && abs($0.minX - card.minX) <= 4 && abs($0.minY - card.minY) <= 4 }.max { $0.width < $1.width } ?? card
+    }
+    private static func measure(_ t: AXUIElement) -> Spot? {
+        guard let f = frame(t) else { return nil }
+        var up: [CGRect] = [], e = t
+        for _ in 0..<10 { guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement; guard let r = frame(e) else { break }; up.append(r) }
+        return around(f, up).map { Spot(box: flip($0), text: t) }
+    }
+    /// Accessibility counts from the top of the first screen, windows from the bottom.
+    static func flip(_ r: CGRect) -> NSRect { NSRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
+
+    func find(_ pid: pid_t, seconds: Double, done: @escaping (Spot?) -> Void) {
+        guard Access.may(App.t3) else { return done(nil) }
+        work.async { let s = self.search(pid, seconds); DispatchQueue.main.async { done(s) } }
+    }
+    /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
+    func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
+    /// Work with another app never on the main thread: that app may be slow to answer.
+    func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { work.async { let ok = Paster.paste(into: pid); DispatchQueue.main.async { done(ok) } } }
+    /// Puts the cursor in the message box, so a paste always lands in the chat.
+    func focus(_ pid: pid_t, done: @escaping (Bool) -> Void) {
+        guard Access.may(App.t3) else { return done(false) }
+        work.async {
+            var ok = false
+            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, 1.5))?.text {
+                ok = AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success; usleep(70_000)
+            }
+            DispatchQueue.main.async { done(ok) }
+        }
+    }
+}

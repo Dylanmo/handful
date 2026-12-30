@@ -1,0 +1,265 @@
+import AppKit
+import ServiceManagement
+
+/// Takes the keyboard without making Handful the active app, so T3 stays in front, also in full screen.
+final class Panel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    init(size: NSSize) {
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .statusBar; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isOpaque = false; backgroundColor = .clear; hasShadow = true; hidesOnDeactivate = false; isReleasedWhenClosed = false; animationBehavior = .none
+    }
+}
+
+/// White or black card with a thin line, for the preview and the short messages.
+final class Plate: NSView {
+    let radius: CGFloat
+    override var isFlipped: Bool { true }
+    init(_ size: NSSize, radius: CGFloat) { self.radius = radius; super.init(frame: NSRect(origin: .zero, size: size)) }
+    required init?(coder: NSCoder) { nil }
+    override func draw(_ r: NSRect) { Look.card.setFill(); Look.round(bounds, radius).fill(); Look.line.setStroke(); Look.round(bounds.insetBy(dx: 0.5, dy: 0.5), radius - 0.5).stroke() }
+}
+
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, NSMenuDelegate {
+    static let t3 = "com.t3tools.t3code", inset: CGFloat = 22      // T3's own drawers are 22 px narrower on both sides
+    let store: Store, watcher = ClipboardWatcher(), chat = ChatBox(), hot = HotKeys(), prefs: UserDefaults
+    init(store: Store = Store(), prefs: UserDefaults = .standard) { self.store = store; self.prefs = prefs }
+    private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, keys: KeysWindow?, guide: GuideWindow?
+    private var item: NSStatusItem?, folder: DispatchSourceFileSystemObject?, follow: Timer?, refresh: DispatchWorkItem?
+    private var target: NSRunningApplication?, home = NSPoint.zero, asked = false
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        i.button?.image = NSImage(systemSymbolName: "photo.stack", accessibilityDescription: "Handful")
+        let m = NSMenu(); m.delegate = self; i.menu = m; item = i
+        applyLook()
+        watcher.onPicture = { [weak self] png in guard let self, self.store.saveClipboard(png: png) != nil else { return }; self.fresh() }
+        watcher.start(); store.tidy(); watchFolder(); Thumbs.warm(store.recent())
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.store.tidy() }
+        for s in Shortcut.allCases where !bind(s) { say("\(s.combo().label) is already used by another app") }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a.bundleIdentifier == Self.t3 { self?.chat.wake(a.processIdentifier) }
+        }
+        if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { chat.wake(a.processIdentifier) }
+        if !Access.may(Self.t3), !prefs.bool(forKey: "guided") { prefs.set(true, forKey: "guided"); showGuide() }     // once by itself, after that from the menu
+        if !prefs.bool(forKey: "started") {     // first start: start with the Mac, so no screenshot is missed
+            prefs.set(true, forKey: "started")
+            if Bundle.main.bundlePath.contains("/Applications/") { try? SMAppService.mainApp.register() }
+        }
+        if CommandLine.arguments.contains("--show") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.open() } }
+    }
+
+    // MARK: Shortcuts
+
+    @discardableResult
+    private func bind(_ s: Shortcut) -> Bool { hot.set(s.rawValue, s.combo()) { [weak self] in s == .open ? self?.toggle() : self?.addNewest() } }
+    /// Tries the new keys. If macOS refuses them, the old ones come back.
+    private func change(_ s: Shortcut, _ c: Combo?) -> Bool {
+        let old = s.combo(); s.save(c); if bind(s) { return true }
+        s.save(old); bind(s); return false
+    }
+    func showKeys() {
+        close()
+        if keys == nil {
+            keys = KeysWindow(changed: { [weak self] in self?.change($0, $1) ?? false }, pause: { [weak self] off in Shortcut.allCases.forEach { off ? self?.hot.drop($0.rawValue) : { _ = self?.bind($0) }($0) } })
+            keys?.center()
+        }
+        keys?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Menu bar
+
+    func menuNeedsUpdate(_ m: NSMenu) {
+        m.removeAllItems()
+        func add(_ t: String, _ a: Selector?, on: Bool? = nil, to n: NSMenu? = nil, tag: Int = 0) { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.tag = tag; if let on { i.state = on ? .on : .off } }
+        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu))
+        add("Keyboard shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
+        let may = Access.may(Self.t3); add(may ? "Adds to T3 for you" : "Let Handful add to T3…", may ? nil : #selector(allow), on: may)
+        add("Open at login", #selector(login), on: SMAppService.mainApp.status == .enabled)
+        let look = NSMenu(); for (n, t) in ["Same as the Mac", "Light", "Dark"].enumerated() { add(t, #selector(setLook), on: prefs.integer(forKey: "look") == n, to: look, tag: n) }
+        let l = m.addItem(withTitle: "Look", action: nil, keyEquivalent: ""); l.submenu = look
+        add("Clipboard screenshots in Finder", #selector(showFolder)); m.addItem(.separator())
+        m.addItem(withTitle: "Quit Handful", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+    }
+    @objc private func openFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.open() } }
+    @objc private func newestFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.addNewest() } }
+    @objc private func keysFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showKeys() } }
+    @objc private func allow() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showGuide() } }
+    /// The steps for the macOS on this Mac.
+    func showGuide() {
+        if guide == nil { guide = GuideWindow(bundle: Self.t3, done: { [weak self] in if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { self?.chat.wake(a.processIdentifier) } }) }
+        guide?.show()
+    }
+    @objc private func showFolder() { NSWorkspace.shared.activateFileViewerSelecting([store.clipFolder]) }
+    @objc private func setLook(_ i: NSMenuItem) { prefs.set(i.tag, forKey: "look"); applyLook() }
+    private func applyLook() { NSApp.appearance = [nil, NSAppearance(named: .aqua), NSAppearance(named: .darkAqua)][min(2, prefs.integer(forKey: "look"))] }
+    @objc private func login() { do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() } catch { say("macOS did not allow that") } }
+
+    // MARK: New screenshots
+
+    /// Saved screenshots show up at once too. The folder is only read.
+    private func watchFolder() {
+        let fd = Darwin.open(store.savedFolder.path, O_EVTONLY); guard fd >= 0 else { return }
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        s.setEventHandler { [weak self] in
+            self?.refresh?.cancel(); let w = DispatchWorkItem { self?.fresh() }; self?.refresh = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+        }
+        s.setCancelHandler { Darwin.close(fd) }; s.resume(); folder = s
+    }
+    private func fresh() { let r = store.recent(); Thumbs.warm(r); if let s = strip, s.dragging.isEmpty { s.show(r) } }
+
+    // MARK: Strip
+
+    var targetName: String { target?.bundleIdentifier == Self.t3 ? "T3" : target?.localizedName ?? "this app" }
+    private var inT3: Bool { target?.bundleIdentifier == Self.t3 }
+    func toggle() { panel == nil ? open() : close() }
+
+    func open() {
+        guard panel == nil else { return }
+        target = NSWorkspace.shared.frontmostApplication
+        let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, known = inT3 && Access.may(Self.t3) ? remembered(win) : nil
+        let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
+        let s = Strip(width: size.width, host: self); s.docked = known != nil; s.show(store.recent())
+        let p = Panel(size: size), clip = NSView(frame: NSRect(origin: .zero, size: size)); clip.wantsLayer = true; clip.layer?.masksToBounds = true; clip.addSubview(s); s.autoresizingMask = [.width, .height]
+        p.contentView = clip; p.isMovableByWindowBackground = known == nil; p.hasShadow = known == nil; p.delegate = self
+        panel = p; strip = s
+        if let b = known { p.setFrame(Self.dock(b), display: false) } else { placeLoose(win) }
+        appear(s, docked: known != nil)
+        p.makeKeyAndOrderFront(nil); p.makeFirstResponder(s)
+        guard inT3, let pid = target?.processIdentifier else { return }
+        chat.find(pid, seconds: 4) { [weak self] spot in
+            guard let self, self.panel === p else { return }
+            if let spot { self.settle(spot.box, win, slide: known == nil); self.keepUp(win) } else if known != nil { s.docked = false; p.hasShadow = true; p.isMovableByWindowBackground = true; self.placeLoose(win) }
+        }
+    }
+    static func dock(_ box: NSRect) -> NSRect { NSRect(x: box.minX + inset, y: box.maxY - 1, width: max(280, box.width - 2 * inset), height: Strip.height) }
+    private func settle(_ box: NSRect, _ win: NSRect, slide: Bool) {
+        guard let p = panel, let s = strip else { return }
+        let f = Self.dock(box); remember(box, win)
+        if !s.docked { s.docked = true; p.hasShadow = false; p.isMovableByWindowBackground = false }
+        if p.frame != f { p.setFrame(f, display: true); s.frame = NSRect(origin: .zero, size: f.size) }
+        if slide { appear(s, docked: true) }
+        if let q = peekPanel { q.setFrameOrigin(NSPoint(x: f.midX - q.frame.width / 2, y: f.maxY + 14)) }
+    }
+    /// The message box grows and moves with T3's panels. Reading its place again costs next to nothing.
+    private func keepUp(_ win: NSRect) {
+        follow?.invalidate(); let p = panel
+        follow = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.chat.again { b in if let self, let b, self.panel === p, p != nil { self.settle(b.box, win, slide: false) } } }
+    }
+    private func appear(_ s: Strip, docked: Bool) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        s.setFrameOrigin(NSPoint(x: 0, y: docked ? -Strip.height : -10)); s.alphaValue = docked ? 1 : 0
+        NSAnimationContext.runAnimationGroup { c in c.duration = 0.18; c.timingFunction = CAMediaTimingFunction(name: .easeOut); s.animator().setFrameOrigin(.zero); s.animator().alphaValue = 1 }
+    }
+    /// The last place of the message box for a window of this size, so the strip is right from the first moment.
+    private func key(_ w: NSRect) -> String { "\(Int(w.width))x\(Int(w.height))" }
+    private func remember(_ b: NSRect, _ w: NSRect) { var d = prefs.dictionary(forKey: "box") as? [String: [Double]] ?? [:]; let v = [b.minX - w.minX, b.minY - w.minY, b.width, b.height].map(Double.init); if d[key(w)] != v { d[key(w)] = v; prefs.set(d, forKey: "box") } }
+    private func remembered(_ w: NSRect) -> NSRect? { (prefs.dictionary(forKey: "box") as? [String: [Double]])?[key(w)].flatMap { $0.count == 4 ? NSRect(x: w.minX + $0[0], y: w.minY + $0[1], width: $0[2], height: $0[3]) : nil } }
+
+    /// In other apps: a loose card, bottom middle. Drag it and it remembers, per app.
+    private func placeLoose(_ win: NSRect) {
+        guard let p = panel, let s = strip else { return }
+        let size = NSSize(width: max(420, min(692, win.width - 32)), height: Strip.height); p.setContentSize(size); s.frame = NSRect(origin: .zero, size: size)
+        home = Self.place(size, over: win)
+        let off = (prefs.dictionary(forKey: "place") as? [String: [Double]])?[target?.bundleIdentifier ?? ""] ?? [0, 0]
+        let screen = (NSScreen.screens.first { $0.frame.contains(NSPoint(x: win.midX, y: win.midY)) } ?? NSScreen.main)?.frame ?? win
+        p.setFrameOrigin(Self.keep(NSPoint(x: home.x + off[0], y: home.y + off[1]), size: size, in: screen))
+    }
+    static func place(_ size: NSSize, over win: NSRect) -> NSPoint { NSPoint(x: win.midX - size.width / 2, y: win.minY + 170) }
+    static func keep(_ p: NSPoint, size: NSSize, in s: NSRect) -> NSPoint { NSPoint(x: min(max(p.x, s.minX + 8), s.maxX - size.width - 8), y: min(max(p.y, s.minY + 8), s.maxY - size.height - 8)) }
+
+    static func window(of app: NSRunningApplication?) -> NSRect? {
+        guard let pid = app?.processIdentifier, let top = NSScreen.screens.first?.frame.maxY,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return list.filter { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }
+            .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+            .filter { $0.width > 300 && $0.height > 200 }.max { $0.width * $0.height < $1.width * $1.height }
+            .map { NSRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+    }
+
+    func close() {
+        guard let p = panel else { return }
+        let loose = !(strip?.docked ?? true)
+        panel = nil; strip = nil; follow?.invalidate(); follow = nil; peek(nil)
+        if loose, !inT3, let b = target?.bundleIdentifier { var d = prefs.dictionary(forKey: "place") as? [String: [Double]] ?? [:]; d[b] = [p.frame.minX - home.x, p.frame.minY - home.y]; prefs.set(d, forKey: "place") }
+        p.delegate = nil; p.orderOut(nil)
+    }
+    func windowDidResignKey(_ n: Notification) { if strip?.dragging.isEmpty ?? true { close() } }
+
+    // MARK: What the strip asks for
+
+    private var cache: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful") }
+    func files(for shots: [Shot]) -> [URL] { inT3 ? Store.fitted(shots, cache: cache) : shots.map(\.url) }
+    func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
+
+    func copy(_ shots: [Shot]) {
+        Paster.write(files(for: shots)); watcher.ignoreCurrent(); close()
+        say("\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+    }
+    /// The newest one goes straight into the chat, without the strip.
+    func addNewest() {
+        close(); target = NSWorkspace.shared.frontmostApplication
+        guard let s = store.recent().first else { say("No screenshots yet"); return }
+        paste([s])
+    }
+    func paste(_ shots: [Shot]) {
+        guard Access.may(target?.bundleIdentifier) else {
+            let t3 = inT3; store.markUsed(shots, app: targetName); copy(shots)
+            if t3, !asked { asked = true; showGuide() }
+            return
+        }
+        let old = Paster.snapshot(), app = target, name = targetName, chatty = inT3
+        Paster.write(files(for: shots)); watcher.ignoreCurrent()
+        let mine = NSPasteboard.general.changeCount
+        close()
+        func press() {
+            guard let pid = app?.processIdentifier, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, NSPasteboard.general.changeCount == mine else { say("\(shots.count) copied. Press ⌘V to paste."); return }
+            chat.paste(into: pid) { ok in
+                self.store.markUsed(shots, app: name)
+                guard ok else { self.say("\(shots.count) copied. Press ⌘V to paste."); return }
+                // Give back what was on the clipboard, unless something new was copied meanwhile.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if NSPasteboard.general.changeCount == mine { Paster.restore(old); self.watcher.ignoreCurrent() } }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if chatty, let pid = app?.processIdentifier { self.chat.focus(pid) { _ in press() } } else { press() }
+        }
+    }
+    func dropped(_ shots: [Shot]) { store.markUsed(shots, app: targetName); close() }
+
+    func menu(for s: Shot) -> NSMenu {
+        let m = NSMenu()
+        func add(_ t: String, _ a: Selector) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.representedObject = s.url }
+        if s.fromClipboard { store.isKept(s) ? { m.addItem(withTitle: "Kept", action: nil, keyEquivalent: "") }() : add("Keep (otherwise gone after 2 days)", #selector(keepShot)) }
+        add("Show in Finder", #selector(reveal)); return m
+    }
+    @objc private func keepShot(_ i: NSMenuItem) { if let u = i.representedObject as? URL, let s = store.recent().first(where: { $0.url == u }) { store.keep(s); strip?.show(store.recent()) } }
+    @objc private func reveal(_ i: NSMenuItem) { if let u = i.representedObject as? URL { close(); NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+
+    // MARK: Look closer, and short messages
+
+    var peeking: Bool { peekPanel != nil }
+    func peek(_ shot: Shot?) {
+        peekPanel?.orderOut(nil); peekPanel = nil
+        guard let shot, let p = panel, let scr = p.screen?.visibleFrame, let v = Self.preview(shot, room: NSSize(width: min(1100, scr.width * 0.7), height: scr.maxY - p.frame.maxY - 14 - 24)) else { return }
+        let q = Panel(size: v.frame.size); q.contentView = v; q.ignoresMouseEvents = true
+        q.setFrameOrigin(NSPoint(x: min(max(p.frame.midX - v.frame.width / 2, scr.minX + 8), scr.maxX - v.frame.width - 8), y: p.frame.maxY + 14)); q.orderFrontRegardless(); peekPanel = q
+    }
+    static func preview(_ shot: Shot, room: NSSize) -> NSView? {
+        guard let img = Thumbs.load(shot.url, side: 2400) else { return nil }
+        let px = Thumbs.pixels(shot.url) ?? img.size, k = min((room.width - 20) / img.size.width, (room.height - 46) / img.size.height, 1)
+        let a = NSTextField(labelWithAttributedString: Look.text("\(Card.clock(shot.date)), \(shot.fromClipboard ? "clipboard" : "saved")", 13, .regular, Look.soft)), b = NSTextField(labelWithAttributedString: Look.text("\(Int(px.width)) × \(Int(px.height))", 13, .regular, Look.soft)); a.sizeToFit(); b.sizeToFit()
+        let size = NSSize(width: max(60, img.size.width * k).rounded(), height: max(24, img.size.height * k).rounded()), w = max(size.width + 20, a.frame.width + b.frame.width + 44)
+        let v = Plate(NSSize(width: w, height: size.height + 46), radius: 14), i = NSImageView(frame: NSRect(x: (w - size.width) / 2, y: 10, width: size.width, height: size.height))
+        i.image = img; i.imageScaling = .scaleProportionallyUpOrDown; i.wantsLayer = true; i.layer?.cornerRadius = 7; i.layer?.masksToBounds = true
+        a.setFrameOrigin(NSPoint(x: 12, y: size.height + 19)); b.setFrameOrigin(NSPoint(x: w - b.frame.width - 12, y: size.height + 19)); [i, a, b].forEach(v.addSubview); return v
+    }
+    func say(_ s: String) {
+        toast?.orderOut(nil)
+        let l = NSTextField(labelWithAttributedString: Look.text(s, 14, .medium)); l.sizeToFit()
+        let v = Plate(NSSize(width: l.frame.width + 32, height: 42), radius: 12); l.setFrameOrigin(NSPoint(x: 16, y: (42 - l.frame.height) / 2)); v.addSubview(l)
+        let p = Panel(size: v.frame.size); p.contentView = v; p.ignoresMouseEvents = true
+        let f = NSScreen.main?.frame ?? .zero; p.setFrameOrigin(NSPoint(x: f.midX - v.frame.width / 2, y: f.minY + 260)); p.orderFrontRegardless(); toast = p
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self, weak p] in p?.orderOut(nil); if self?.toast === p { self?.toast = nil } }
+    }
+}
