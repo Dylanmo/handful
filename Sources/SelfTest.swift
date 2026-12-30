@@ -315,6 +315,8 @@ enum SelfTest {
         ok("finds the message box itself, not the drawer on top", box.map { $0.minX == 96 && $0.minY == 1250 && $0.width == 1060 } ?? false)
         ok("the strip sits on it, 22 px in on both sides", App.dock(NSRect(x: 96, y: 28, width: 1060, height: 162)) == NSRect(x: 118, y: 189, width: 1016, height: Strip.height))
 
+        let cl = "com.anthropic.claudefordesktop"
+        ok("each chat app has its own name for the box, and an app without one keeps the loose strip", ChatBox.known(["tiptap", "ProseMirror"], cl) && !ChatBox.known(["composer-editor"], cl) && !ChatBox.known(["ProseMirror"]) && !ChatBox.known(["composer-editor", "ProseMirror"], "com.openai.codex") && !ChatBox.known(["ProseMirror"], "com.apple.Safari"))
         ok("a message box with another name still counts, a terminal does not", ChatBox.known(["composer-editor"]) && !ChatBox.known(["prompt"]) && ChatBox.stands(in: "AXTextArea", ["prompt"], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextArea", ["xterm-helper-textarea"], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextField", [], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextArea", [], CGSize(width: 120, height: 20)))
         func w2(_ p: Int, _ x: Double, _ wide: Double, _ high: Double, layer: Int = 0) -> [String: Any] { [kCGWindowOwnerPID as String: pid_t(p), kCGWindowLayer as String: layer, kCGWindowBounds as String: CGRect(x: x, y: 0, width: wide, height: high).dictionaryRepresentation] }
         ok("two windows: the one in front, not the biggest", App.front([w2(9, 1, 900, 900), w2(5, 2, 2000, 28), w2(5, 3, 800, 600), w2(5, 4, 2560, 1440)], 5)?.minX == 3 && App.front([w2(9, 1, 900, 900)], 5) == nil)

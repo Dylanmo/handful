@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 /// Where T3's message box is on the screen, so the strip can grow out of it, and a way to put the cursor in it.
 /// T3 shares this only when asked (AXManualAccessibility). Handful reads places and kinds of things, never text.
 class ChatBox {
-    struct Spot { let box: NSRect; fileprivate let text: AXUIElement }
+    struct Spot { let box: NSRect; fileprivate let text: AXUIElement; fileprivate var pid: pid_t = 0 }
     private let work = DispatchQueue(label: "handful.chatbox", qos: .userInitiated)
     private var last: Spot?     // only touched on `work`
     private let gate = NSLock(); private var turn = 0
@@ -20,14 +20,14 @@ class ChatBox {
         return b.width > 0 && b.height > 0 ? CGRect(origin: a, size: b) : nil
     }
     private static func root(_ pid: pid_t) -> AXUIElement { let a = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(a, 1); return a }
-    private static func field(_ e: AXUIElement, _ until: Date) -> AXUIElement? {
+    private static func field(_ e: AXUIElement, _ until: Date, _ bundle: String) -> AXUIElement? {
         if Date() > until { return nil }
-        if get(e, kAXRoleAttribute) as? String == kAXTextAreaRole { return known(get(e, "AXDOMClassList") as? [String] ?? []) ? e : nil }
-        for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).reversed() { if let f = field(c, until) { return f } }
+        if get(e, kAXRoleAttribute) as? String == kAXTextAreaRole { return known(get(e, "AXDOMClassList") as? [String] ?? [], bundle) ? e : nil }
+        for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).reversed() { if let f = field(c, until, bundle) { return f } }
         return nil
     }
 
-    static func known(_ classes: [String]) -> Bool { classes.contains { $0.hasPrefix("composer") } }
+    static func known(_ classes: [String], _ bundle: String = App.t3) -> Bool { ChatApp.of(bundle)?.box.map { n in classes.contains { $0.hasPrefix(n) } } ?? false }
     /// T3 may give its message box another name one day. Then the wide text area with the cursor in it will do, but never a terminal.
     static func stands(in role: String?, _ classes: [String], _ size: CGSize) -> Bool { role == kAXTextAreaRole && size.width >= 280 && !classes.contains { $0.contains("xterm") || $0.contains("terminal") } }
     private static func cursor(_ app: AXUIElement) -> AXUIElement? {
@@ -56,12 +56,14 @@ class ChatBox {
     /// With `soon` a paste is coming: the strip is open. Then also apps that have to be asked the loud way.
     func wake(_ pid: pid_t, _ bundle: String = App.t3, soon: Bool = false) { guard Access.may(bundle), soon || !Self.asks(bundle).contains(Self.loud) else { return }; work.async { self.ask(pid, bundle) } }
 
-    private func look(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
+    /// The box found before, if it is still there and belongs to this app. Never the box of the chat app you were in before.
+    private func kept(_ pid: pid_t) -> Spot? { last.flatMap { $0.pid == pid ? Self.measure($0.text, pid) : nil } }
+    private func look(_ pid: pid_t, _ seconds: Double, _ n: Int, _ bundle: String = App.t3) -> Spot? {
         let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
         AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         repeat {
-            if let w = Self.get(a, kAXFocusedWindowAttribute) ?? Self.get(a, kAXMainWindowAttribute), let t = Self.field(w as! AXUIElement, end), let s = Self.measure(t) { last = s; return s }
-            if Date().timeIntervalSince(start) > seconds / 2, let t = Self.cursor(a), let s = Self.measure(t) { last = s; return s }
+            if let w = Self.get(a, kAXFocusedWindowAttribute) ?? Self.get(a, kAXMainWindowAttribute), let t = Self.field(w as! AXUIElement, end, bundle), let s = Self.measure(t, pid) { last = s; return s }
+            if Date().timeIntervalSince(start) > seconds / 2, let t = Self.cursor(a), let s = Self.measure(t, pid) { last = s; return s }
             usleep(60_000)
         } while Date() < end && on(n)
         if on(n) { last = nil }; return nil
@@ -72,20 +74,20 @@ class ChatBox {
         let card = parents[i]
         return parents[i...].prefix { abs($0.width - card.width) <= 4 && abs($0.minX - card.minX) <= 4 && abs($0.minY - card.minY) <= 4 }.max { $0.width < $1.width } ?? card
     }
-    private static func measure(_ t: AXUIElement) -> Spot? {
+    private static func measure(_ t: AXUIElement, _ pid: pid_t) -> Spot? {
         guard let f = frame(t) else { return nil }
         var up: [CGRect] = [], e = t
         for _ in 0..<10 { guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement; guard let r = frame(e) else { break }; up.append(r) }
-        return around(f, up).map { Spot(box: flip($0), text: t) }
+        return around(f, up).map { Spot(box: flip($0), text: t, pid: pid) }
     }
     /// Accessibility counts from the top of the first screen, windows from the bottom.
     static func flip(_ r: CGRect) -> NSRect { NSRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
 
-    func find(_ pid: pid_t, seconds: Double, done: @escaping (Spot?) -> Void) {
-        guard Access.may(App.t3) else { return done(nil) }
-        let n = stop(); work.async { let s = self.look(pid, seconds, n); DispatchQueue.main.async { done(s) } }
+    func find(_ pid: pid_t, _ bundle: String = App.t3, seconds: Double, done: @escaping (Spot?) -> Void) {
+        guard Access.may(bundle) else { return done(nil) }
+        let n = stop(); work.async { let s = self.look(pid, seconds, n, bundle); DispatchQueue.main.async { done(s) } }
     }
-    /// Is the cursor in a message box? For the other chat apps that is all Handful needs to know: no names of their own parts, so an update of theirs breaks little.
+    /// Is the cursor in a message box? If not, and Handful knows what this app calls its box, it puts the cursor there. An app that renames its box only loses that: then you click in it yourself.
     func typing(_ pid: pid_t, _ bundle: String, seconds: Double = 2.5, done: @escaping (Bool) -> Void) {
         guard Access.may(bundle) else { return done(false) }
         let n = stop()
@@ -93,12 +95,18 @@ class ChatBox {
             let slow = Self.asks(bundle).count > 1      // ChatGPT needed just over two seconds the first time
             let a = Self.root(pid), end = Date().addingTimeInterval(slow ? max(seconds, 5) : seconds); var ok = false
             self.ask(pid, bundle)
-            repeat { ok = Self.cursor(a) != nil; if !ok { usleep(80_000) } } while !ok && Date() < end && self.on(n)
+            let named = ChatApp.of(bundle)?.box != nil, start = Date()
+            repeat {
+                ok = Self.cursor(a) != nil
+                // A short wait first: right after the strip closes the app still has to take the cursor back itself.
+                if !ok, named, Date().timeIntervalSince(start) > 0.3, let t = (self.kept(pid) ?? self.look(pid, 0.5, n, bundle))?.text { AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000); ok = Self.cursor(a) != nil }
+                if !ok { usleep(80_000) }
+            } while !ok && Date() < end && self.on(n)
             DispatchQueue.main.async { done(ok) }
         }
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
-    func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
+    func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text, $0.pid) }; DispatchQueue.main.async { done(s) } } }
     /// T3 to the front, also from another space or when it is hidden. macOS does not always let one app put another in front, so there is more than one way, one after the other.
     func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) {
         let pid = a.processIdentifier, start = Date()
@@ -130,7 +138,7 @@ class ChatBox {
         work.async {
             let a = Self.root(pid)
             // From the message box, because in a terminal ⌘K means something else.
-            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.look(pid, 1.5, n))?.text { AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
+            if let t = (self.kept(pid) ?? self.look(pid, 1.5, n))?.text { AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
             var ok = Self.searching(a)      // already open? A second ⌘K would close it
             if !ok, NSRunningApplication(processIdentifier: pid)?.isActive == true {
                 Self.pressCommandK(pid); for _ in 0..<20 where !ok { usleep(50_000); ok = Self.searching(a) }
@@ -154,7 +162,7 @@ class ChatBox {
         let n = stop()
         work.async {
             var ok = false
-            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.look(pid, seconds, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
+            if let t = (self.kept(pid) ?? self.look(pid, seconds, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
             DispatchQueue.main.async { done(ok) }
         }
     }

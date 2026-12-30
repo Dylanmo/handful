@@ -158,7 +158,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func open() {
         guard panel == nil else { return }
         watcher.check(now: true); findPasted(); target = inFront()
-        let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, known = inT3 && Access.may(Self.t3) ? remembered(win) : nil
+        let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, id = target?.bundleIdentifier ?? "", docks = self.known(target)?.box != nil && may(id), known = docks ? remembered(win) : nil
         let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
         let s = Strip(width: size.width, host: self); s.docked = known != nil; s.show(store.recent())
         let p = Panel(size: size), clip = NSView(frame: NSRect(origin: .zero, size: size)); clip.wantsLayer = true; clip.layer?.masksToBounds = true; clip.addSubview(s); s.autoresizingMask = [.width, .height]
@@ -168,9 +168,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         appear(s, docked: known != nil)
         p.makeKeyAndOrderFront(nil); p.makeFirstResponder(s)
         if !inT3, let a = target, let b = a.bundleIdentifier, self.known(a) != nil { chat.wake(a.processIdentifier, b, soon: true) }
-        guard inT3, let pid = target?.processIdentifier else { return }
+        guard docks, let pid = target?.processIdentifier else { return }
         // The first time T3 needs about two seconds to share its layout. After that a second without a message box means there is none.
-        chat.find(pid, seconds: met == pid ? 1 : 4) { [weak self] spot in
+        chat.find(pid, id, seconds: met == pid ? 1 : 4) { [weak self] spot in
             guard let self, self.panel === p else { return }
             if let spot { self.met = pid; self.settle(spot.box, win, slide: known == nil); self.keepUp(win) } else if known != nil { s.docked = false; p.hasShadow = true; p.isMovableByWindowBackground = true; self.placeLoose(win) }
         }
@@ -195,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         NSAnimationContext.runAnimationGroup { c in c.duration = 0.18; c.timingFunction = CAMediaTimingFunction(name: .easeOut); s.animator().setFrameOrigin(.zero); s.animator().alphaValue = 1 }
     }
     /// The last place of the message box for a window of this size, so the strip is right from the first moment.
-    private func key(_ w: NSRect) -> String { "\(Int(w.width))x\(Int(w.height))" }
+    private func key(_ w: NSRect) -> String { (inT3 ? "" : "\(target?.bundleIdentifier ?? "") ") + "\(Int(w.width))x\(Int(w.height))" }
     private func remember(_ b: NSRect, _ w: NSRect) { var d = prefs.dictionary(forKey: "box") as? [String: [Double]] ?? [:]; let v = [b.minX - w.minX, b.minY - w.minY, b.width, b.height].map(Double.init); if d[key(w)] != v { d[key(w)] = v; prefs.set(d, forKey: "box") } }
     private func remembered(_ w: NSRect) -> NSRect? { (prefs.dictionary(forKey: "box") as? [String: [Double]])?[key(w)].flatMap { $0.count == 4 ? NSRect(x: w.minX + $0[0], y: w.minY + $0[1], width: $0[2], height: $0[3]) : nil } }
 
