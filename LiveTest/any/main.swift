@@ -43,10 +43,10 @@ let tag = "handful-check", now = Date(), sizes = [(1120, 600), (390, 780), (1280
 for (i, v) in sizes.enumerated() { _ = SelfTest.file(saved, "\(tag)-\(i + 1).png", SelfTest.picture(v.0, v.1, hue: CGFloat(i) / 4, text: "\(i + 1)"), age: Double(i) * 40 + 20, from: now) }
 
 let before = NSWorkspace.shared.frontmostApplication, had = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first, clip = Paster.snapshot(), mouse = NSEvent.mouseLocation, top = NSScreen.screens[0].frame.maxY
-var chat: NSRunningApplication!, pid: pid_t = 0, enhanced = false, restore: String?
+var chat: NSRunningApplication!, pid: pid_t = 0, enhanced = false, restore: String?, boxSays: () -> String = { "" }
 func inFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == chat?.processIdentifier }
 func finish() -> Never {
-    if let m = restore { NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=\(m)")!); spin(3); print("      ChatGPT put back to \(m) mode") }
+    if let m = restore { NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=\(m)")!); spin(3); print("      ChatGPT put back to \(m) mode; its box says: \(boxSays())") }
     if enhanced, had != nil { AXUIElementSetAttributeValue(AXUIElementCreateApplication(chat.processIdentifier), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     if pid != 0 { kill(pid, SIGTERM) }; Paster.restore(clip); CGWarpMouseCursorPosition(CGPoint(x: mouse.x, y: top - mouse.y))
     if had == nil { chat?.terminate() }; before?.activate()       // opened by this test: closed again. Never one that was already open
@@ -66,13 +66,24 @@ func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIE
 func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
 /// The text box with the cursor in it. Nothing else of the app is searched.
 func box() -> AXUIElement? { guard let f = get(root, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement; return ChatBox.stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e).size) ? e : nil }
-/// Handful's own check, the one it runs right before it pastes: does it find the cursor in ChatGPT's message box?
+/// Handful's own check, the one it runs right before it pastes, and what becomes of VoiceOver's switch after it. Here Handful lends it 4 seconds, not 30.
 func gptWake() {
-    var answer: Bool?; let t = Date(); ChatBox().typing(chat.processIdentifier, bundle, seconds: 8) { answer = $0 }
-    _ = until(12) { answer != nil }; enhanced = true
-    if answer == true { print("      FINDING: Handful's own check finds the cursor in ChatGPT's message box, after \(ms(Date().timeIntervalSince(t)))"); return }
-    let windows = get(root, kAXWindowsAttribute) as? [AXUIElement] ?? [], cursor = get(root, kAXFocusedUIElementAttribute).map { get($0 as! AXUIElement, kAXRoleAttribute) as? String ?? "?" } ?? "none"
-    print("      FINDING: Handful's own check does not find it. \(windows.count) window(s) \(windows.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" }.joined(separator: " ")), cursor in: \(cursor)")
+    let loud = "AXEnhancedUserInterface" as CFString
+    func state() -> String { var v: CFTypeRef?; let r = AXUIElementCopyAttributeValue(root, loud, &v); return r == .success ? ((v as? Bool).map { $0 ? "on" : "off" } ?? "not a yes or no") : "cannot be read (\(r.rawValue))" }
+    func ask(_ h: ChatBox) -> String { var a: Bool?; let t = Date(); h.typing(chat.processIdentifier, bundle, seconds: 8) { a = $0 }; _ = until(12) { a != nil }; return a == true ? "box after \(ms(Date().timeIntervalSince(t)))" : "no box" }
+    print("      FINDING: the switch before anything: \(state())")
+    ChatBox.lending = 4; let h = ChatBox(), first = ask(h); enhanced = true
+    print("      FINDING: Handful's own check, first time: \(first); the switch reads \(state())")
+    if first == "no box" {
+        let windows = get(root, kAXWindowsAttribute) as? [AXUIElement] ?? [], cursor = get(root, kAXFocusedUIElementAttribute).map { get($0 as! AXUIElement, kAXRoleAttribute) as? String ?? "?" } ?? "none"
+        print("      \(windows.count) window(s) \(windows.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" }.joined(separator: " ")), cursor in: \(cursor)"); return }
+    spin(5.5); print("      FINDING: after Handful switched it off: reads \(state()), the box is \(box() != nil ? "still there" : "gone")")
+    spin(10); print("      FINDING: 10 s later: the box is \(box() != nil ? "still there" : "gone")")
+    print("      FINDING: asked a second time: \(ask(h))")
+    // Somebody who really uses VoiceOver: it is on before Handful asks, so Handful has to leave it on
+    spin(5.5); let r = AXUIElementSetAttributeValue(root, loud, kCFBooleanTrue); spin(0.5); let before = state(); _ = ask(ChatBox()); spin(5.5)
+    print("      FINDING: on already (answer \(r.rawValue), reads \(before)): after Handful's time it reads \(state()), the box is \(box() != nil ? "there" : "gone")")
+    AXUIElementSetAttributeValue(root, loud, kCFBooleanTrue); _ = until(8) { box() != nil }      // on for the rest of this test
 }
 /// ChatGPT: only its own composer (parts named "composer..."), so never a greeting or a suggestion around it.
 func gptCard() -> AXUIElement? { guard let b = box() else { return nil }; let w = frame(b).width; var e = b, found: AXUIElement?
@@ -148,6 +159,7 @@ func chatgpt() -> Never {
         func walk(_ e: AXUIElement) { n += 1; if n > 8000 { return }; for k in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] { if let s = get(e, k) as? String, names.contains(s), out[s] == nil { out[s] = e } }; for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k) } }
         if let w = get(root, kAXFocusedWindowAttribute) { walk(w as! AXUIElement) }; return out
     }
+    boxSays = { String(words().prefix(40)) }
     // 0. An ordinary chat. ChatGPT remembers Chat or Work: looked at first, and put back at the end
     let first = words()
     if !first.contains("Ask ChatGPT") {
@@ -184,14 +196,28 @@ func chatgpt() -> Never {
     key(kVK_ANSI_K, .maskCommand); spin(1.2)
     if let f = get(root, kAXFocusedUIElementAttribute) { let e = f as! AXUIElement; print("      after ⌘K the cursor is in: \(get(e, kAXRoleAttribute) as? String ?? "?"), \(Int(frame(e).width)) wide, a search field: \((get(e, "AXPlaceholderValue") as? String ?? "").hasPrefix("Search")); Handful would see a message box: \(box() != nil)") }
     key(kVK_Escape); ok("Esc: back in the message box", until(3) { box() != nil && empty() } != nil)
-    guard steps.contains("all"), bad == 0 else { if bad == 0 { link() }; finish() }
 
-    /// A new ordinary chat without any permission, for ⌥⇧X: the app's own link. Only tried when the box already says Ask ChatGPT, so it switches nothing.
-    func link() {
-        NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=chat")!); spin(2.5)
-        var w: [String] = []; inCard { e, _, t, _, _ in w.append(t); for k in [kAXValueAttribute as String, "AXPlaceholderValue"] { if let s = get(e, k) as? String { w.append(s) } } }
-        ok("the link codex://threads/new?mode=chat opens a new empty chat with the cursor in its box", box() != nil && empty() && w.joined().contains("Ask ChatGPT") )
+    // The app's own link to a new chat, for ⌥⇧X: does it leave a draft alone, and what does it do to Chat or Work? A made-up line of text, no upload
+    if empty() {
+        let url = URL(string: "codex://threads/new?mode=chat")!, draft = "handful-check draft"
+        func value() -> String { box().flatMap { get($0, kAXValueAttribute) as? String }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no box" }
+        NSWorkspace.shared.open(url); spin(2.5); ok("the link codex://threads/new?mode=chat gives an empty chat with the cursor in its box", box() != nil && empty() && words().contains("Ask ChatGPT"))
+        if box() != nil, empty() {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(draft, forType: .string); key(kVK_ANSI_V, .maskCommand); spin(0.8)
+            if value() == draft {
+                NSWorkspace.shared.open(url); spin(2.5); let after = value()
+                print("      FINDING: the link with a draft in the box: \(after == draft ? "the draft stays in the box" : after == "Ask ChatGPT" || after.isEmpty ? "an empty box" : "something else stands there")")
+                if after != draft { key(kVK_ANSI_LeftBracket, .maskCommand); spin(1.5); print("      FINDING: back with ⌘[: the draft is \(value() == draft ? "still there" : "not in the box")") }
+                if value() == draft { key(kVK_ANSI_A, .maskCommand); spin(0.2); key(kVK_Delete); spin(0.6); ok("the made-up draft is taken out again", empty()) }
+                else { print("      the made-up line may still stand in a new chat of ChatGPT") }
+            } else { print("      the made-up line did not go in: draft not tested") }
+        }
+        key(kVK_ANSI_N, .maskCommand); spin(2); print("      FINDING: a new chat with ⌘N after the link is \(words().contains("Ask ChatGPT") ? "Chat" : "not Chat"): the link \(words().contains("Ask ChatGPT") ? "changes what the app remembers" : "is for once only")")
+        key(to.newChat.0, to.newChat.1); spin(3); _ = until(8) { box() != nil }
+        ok("back in an empty temporary chat", empty() && words().contains("Ask ChatGPT") && !found(["Temporary chat", "Temporary Chat", "Composer mode"]).isEmpty)
     }
+    guard steps.contains("all"), bad == 0 else { finish() }
+
     // 4. Pick in the strip, copy, ⌘V
     func round(_ letters: [Int], _ want: [Int], _ n: String) -> Bool {
         let before = bad; NSPasteboard.general.clearContents(); key(kVK_ANSI_S, .maskAlternate); guard until(3, { strip() != nil }) != nil else { ok("\(n): the strip opens", false); return false }; spin(0.4)
@@ -236,7 +262,6 @@ func chatgpt() -> Never {
         } else { ok("drag: the strip opens", false) }
     }
     print("      \(used) of 15 files used so far")
-    if empty() { link() }
     finish()
 }
 
