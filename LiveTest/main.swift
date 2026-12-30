@@ -28,8 +28,12 @@ func micBusy() -> Bool {
     return ask(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, AudioObjectID(0), 0).contains { d in
         size(d) > 0 && (ask(d, kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, UInt32(0), 1).first ?? 0) != 0 }
 }
-if CommandLine.arguments.contains("--mic") { print(micBusy() ? "in use" : "free"); exit(micBusy() ? 1 : 0) }
-if micBusy() { print("a microphone is in use, nothing tested"); exit(3) }
+/// Is macOS asking something, like a permission? On 31 Dec 2026 the mouse of this test landed on such a question. The answer is the user's, so then no key and no click at all.
+func asking() -> Bool { ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).contains { ["UserNotificationCenter", "SecurityAgent", "universalAccessAuthWarn", "CoreServicesUIAgent", "coreautha", "LocalAuthenticationRemoteService"].contains($0[kCGWindowOwnerName as String] as? String ?? "") && (($0[kCGWindowBounds as String] as? NSDictionary)?["Height"] as? Double ?? 0) > 60 } }
+/// Why nothing may be touched now. Nil: go ahead.
+func hands() -> String? { micBusy() ? "a microphone is in use" : asking() ? "macOS asks something, only the user may answer" : nil }
+if CommandLine.arguments.contains("--mic") { let w = hands(); print(w ?? "free"); exit(w == nil ? 0 : 1) }
+if let w = hands() { print("\(w), nothing tested"); exit(3) }
 
 let out = CommandLine.arguments[1], bundle = CommandLine.arguments[2], fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("handful-live-\(getpid())"), saved = tmp.appendingPathComponent("saved")
 guard let t3 = NSWorkspace.shared.frontmostApplication, t3.bundleIdentifier == App.t3 else { print("T3 is not in front, nothing tested"); exit(3) }
@@ -50,7 +54,7 @@ func removers() -> [AXUIElement] {
     walk(w as! AXUIElement); return found
 }
 func tidyChat() { for _ in 0..<6 { let r = removers(); if r.isEmpty { return }; AXUIElementPerformAction(r[0], kAXPressAction as CFString); spin(0.35) } }
-func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; tidyChat(); finish() } }
+func calm() { if let w = hands() { print("\(w), stopped here"); bad += 1; tidyChat(); finish() } }
 func key(_ c: Int, _ f: CGEventFlags = []) { calm(); for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.setIntegerValueField(.eventSourceUserData, value: mark); e?.post(tap: .cghidEventTap) }; pressed += 1; keyAt = Date() }
 /// Every key of this test carries a mark, so the Mac can tell us whether it got through. A key that somebody else presses has no mark and is not looked at.
 let mark: Int64 = 0x48414E44; var pressed = 0, passed = 0, keyAt = Date()
@@ -106,7 +110,7 @@ let chat = ChatBox(); var box: NSRect?; chat.find(t3.processIdentifier, seconds:
 func onIt() -> Bool { guard let b = box, let s = strip() else { return false }; let d = App.dock(b); return abs(s.minX - d.minX) < 1.5 && abs(s.width - d.width) < 1.5 && abs((top - s.maxY) - d.minY) < 1.5 }
 let t2 = until(5, onIt); ok("it stands exactly on the message box, 22 px in", t2 != nil, ms(t2)); spin(0.4); shoot("1-open")
 
-let only = CommandLine.arguments.contains("new")     // a short round: just the steps 9 and 10
+let only = CommandLine.arguments.contains("new") || CommandLine.arguments.contains("boxes")     // a short round: just the steps 9 and 10
 if only { key(kVK_ANSI_S, .maskAlternate); _ = until(2) { strip() == nil } } else {
 // 2. Keys go to the strip
 key(kVK_ANSI_S); spin(0.15); key(kVK_ANSI_D); spin(0.3); shoot("2-picked"); key(kVK_Delete); spin(0.2)
@@ -150,18 +154,23 @@ if inFront() {
 func drag(_ a: CGPoint, _ b: CGPoint) { calm()
     func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); spin(0.04) }
     post(.mouseMoved, a); spin(0.1); post(.leftMouseDown, a); for i in 1...8 { post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * Double(i) / 8, y: a.y + (b.y - a.y) * Double(i) / 8)) }; post(.leftMouseUp, b) }
-if inFront() {
+/// Only Handful's own window, nothing of T3 behind it.
+func own(_ name: String) { let l = ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).first { $0[kCGWindowOwnerPID as String] as? pid_t == pid && (CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! NSDictionary)?.height ?? 0) > 160 }
+    if let n = l?[kCGWindowNumber as String] as? Int { sh("/usr/sbin/screencapture", ["-x", "-o", "-l", "\(n)", "\(out)/\(name).png"]) } }
+for turn in 1...(CommandLine.arguments.contains("boxes") ? 12 : 1) where inFront() {
     also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).map { ($0 as NSString).deletingPathExtension }; key(kVK_ANSI_S, .maskAlternate); _ = until(2) { strip() != nil }; spin(0.5); shoot("4-used-are-small")
-    spin(0.1); if !peek() { key(kVK_Space) }; _ = until(2, peek); spin(0.3)
+    spin(0.1); if !peek() { key(kVK_Space) }; let seen = until(2, peek); spin(0.3)
     if let q = windows().first(where: { $0.height > 160 }) {
+        own("5-before-\(turn)"); let still = peek()
         drag(CGPoint(x: q.midX - 60, y: q.minY + q.height * 0.35), CGPoint(x: q.midX + 60, y: q.minY + q.height * 0.55)); spin(0.3)
-        ok("drawing a box keeps the strip and the big picture open", strip() != nil && peek() && inFront())
-        sh("/usr/sbin/screencapture", ["-x", "-R", "\(Int(q.minX)),\(Int(q.minY)),\(Int(q.width)),\(Int(q.height))", "\(out)/5-box.png"])
+        ok("drawing a box keeps the strip and the big picture open", strip() != nil && peek() && inFront(), "strip \(strip() != nil), picture \(peek()), T3 in front \(inFront()); picture came after \(ms(seen)), there before the drag \(still)")
+        own("5-box-\(turn)"); if strip() == nil { continue }
         click(CGPoint(x: q.maxX - 60, y: q.maxY - 25), 1); let t = until(5) { removers().count >= 1 }
         let marked = ((try? fm.contentsOfDirectory(atPath: tmp.appendingPathComponent("cache").path)) ?? []).filter { $0.hasSuffix("(1 box).png") }
         ok("the button adds it with its box", removers().count == 1 && !marked.isEmpty && strip() == nil, ms(t)); spin(1.8); also += marked.map { ($0 as NSString).deletingPathExtension }; tidyChat(); ok("removed again, with the box", removers().isEmpty)
-    } else { ok("the big picture opened", false) }
+    } else { ok("the big picture opened", false); if strip() != nil { key(kVK_ANSI_S, .maskAlternate); spin(0.4) } }
 }
+if CommandLine.arguments.contains("boxes") { Paster.restore(clip); finish() }
 
 // 10. ⌥⇧S from another app. That app is this test: a small window of its own. Then again with T3 hidden, and with its window in the Dock
 if inFront() {

@@ -229,7 +229,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if loose, !inT3, let b = target?.bundleIdentifier { var d = prefs.dictionary(forKey: "place") as? [String: [Double]] ?? [:]; d[b] = [p.frame.minX - home.x, p.frame.minY - home.y]; prefs.set(d, forKey: "place") }
         p.delegate = nil; p.orderOut(nil)
     }
-    func windowDidResignKey(_ n: Notification) { if strip?.dragging.isEmpty ?? true { close() } }
+    func windowDidResignKey(_ n: Notification) {
+        guard strip?.dragging.isEmpty ?? true else { return }
+        chat.trace("the strip lost the keyboard, \(NSApp.keyWindow.map { "\(type(of: $0))" } ?? "no window of Handful") has it, in front \(inFront()?.bundleIdentifier ?? "nothing"), big picture \(peeking)"); close()
+    }
 
     // MARK: What the strip asks for
 

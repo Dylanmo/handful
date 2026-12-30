@@ -23,8 +23,12 @@ func micBusy() -> Bool {
     func inputs(_ id: AudioObjectID) -> UInt32 { var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain), n: UInt32 = 0; AudioObjectGetPropertyDataSize(id, &a, 0, nil, &n); return n }
     return ask(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, AudioObjectID(0)).contains { inputs($0) > 0 && (ask($0, kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, UInt32(0)).first ?? 0) != 0 }
 }
-if CommandLine.arguments.contains("--mic") { exit(micBusy() ? 1 : 0) }
-if micBusy() { print("a microphone is in use, nothing tested"); exit(3) }
+/// Is macOS asking something, like a permission? On 31 Dec 2026 the mouse of this test landed on such a question. The answer is the user's, so then no key and no click at all.
+func asking() -> Bool { ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).contains { ["UserNotificationCenter", "SecurityAgent", "universalAccessAuthWarn", "CoreServicesUIAgent", "coreautha", "LocalAuthenticationRemoteService"].contains($0[kCGWindowOwnerName as String] as? String ?? "") && (($0[kCGWindowBounds as String] as? NSDictionary)?["Height"] as? Double ?? 0) > 60 } }
+/// Why nothing may be touched now. Nil: go ahead.
+func hands() -> String? { micBusy() ? "a microphone is in use" : asking() ? "macOS asks something, only the user may answer" : nil }
+if CommandLine.arguments.contains("--mic") { let w = hands(); print(w ?? "free"); exit(w == nil ? 0 : 1) }
+if let w = hands() { print("\(w), nothing tested"); exit(3) }
 
 /// What is different per app. Each app has a chat of its own that fills this in.
 struct Target {
@@ -71,7 +75,7 @@ func webTest(_ out: String, _ copy: String) -> Never {
         print((try? String(contentsOf: tmp.appendingPathComponent("said.txt"), encoding: .utf8)) ?? "Handful said nothing"); try? fm.removeItem(at: tmp)
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
-    func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; finish() } }
+    func calm() { if let w = hands() { print("\(w), stopped here"); bad += 1; finish() } }
     func inFront() -> Bool { chat != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == chat!.processIdentifier }
     func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANSI_KeypadEnter else { fatalError("never Return") }; calm(); guard inFront() else { print("      the test browser is not in front, key left out"); bad += 1; return }
         for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap) } }
@@ -166,7 +170,7 @@ func finish() -> Never {
     print((try? String(contentsOf: tmp.appendingPathComponent("said.txt"), encoding: .utf8)) ?? "Handful said nothing"); try? fm.removeItem(at: tmp)
     print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
 }
-func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; finish() } }
+func calm() { if let w = hands() { print("\(w), stopped here"); bad += 1; finish() } }
 /// Keys only while the right app is in front. Return is not in here on purpose: nothing may be sent.
 func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANSI_KeypadEnter else { fatalError("never Return") }; calm(); guard inFront() else { print("      \(to.app.name) is not in front, key left out"); bad += 1; return }
     for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap) } }
