@@ -83,6 +83,18 @@ if on(2) { let r = Rig("many", in: claude), one = SelfTest.picture(1200, 800, te
 if on(1) { for (c, most) in [(claude, 20), (gemini, 10)] { let r = Rig("over-\(c.name)", in: c); for i in 1...(most + 2) { r.shot("o\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
         r.copy((1...(most + 2)).map { "o\($0).png" }); ok("\(c.name): \(most + 2) copied, and it warns", r.files.count == most + 2 && r.said.first?.contains("only \(most)") == true, r.said.first ?? ""); r.end() } }
 
+// ChatGPT: 20 pictures in one message (13 Feb 2026), 20 MB a picture, and two apps that are one to Handful
+if on(3) {
+    let r = Rig("gpt-over", in: chatgpt); for i in 1...22 { r.shot("o\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
+    r.copy((1...20).map { "o\($0).png" }); ok("ChatGPT: 20 copied, no warning", r.files.count == 20 && r.said.first?.contains("only") == false, r.said.first ?? "")
+    r.copy((1...21).map { "o\($0).png" }); ok("ChatGPT: 21 copied, all of them, and it warns", r.files.count == 21 && r.said.first?.contains("only 20") == true, r.said.first ?? ""); r.end()
+    let e = Rig("gpt-edge", in: chatgpt); var edge = SelfTest.picture(640, 400, text: "e"); edge.append(Data(count: chatgpt.image - edge.count))
+    e.shot("edge.png", edge); var over = edge; over.append(0); e.shot("over.png", over, age: 9); e.copy(["edge.png", "over.png"])
+    ok("ChatGPT: exactly 20 MB goes as it is, one byte more gets a smaller copy", e.files.count == 2 && e.files.first?.lastPathComponent == "edge.png" && e.files.first.map(size) == chatgpt.image && e.files.last?.lastPathComponent != "over.png" && e.files.last.map(size) ?? .max <= chatgpt.image && e.files.allSatisfy(readable), e.files.map { "\($0.lastPathComponent) \(size($0))" }.joined(separator: ", ")); e.end()
+    ok("ChatGPT is also asked the way VoiceOver asks, the others are not", ChatBox.asks("com.openai.codex").contains("AXEnhancedUserInterface") && [App.t3, claude.bundles[0], gemini.bundles[0]].allSatisfy { ChatBox.asks($0) == ["AXManualAccessibility"] })
+    ok("the old ChatGPT app is ChatGPT too, and the new one wins when both are there", ChatApp.of("com.openai.chat") == chatgpt && chatgpt.here { _ in true } == "com.openai.codex" && chatgpt.here { $0 == "com.openai.chat" } == "com.openai.chat")
+}
+
 // 9. Big ones: 24 MP photo-like screenshots
 if on(2) { let r = Rig("big", in: chatgpt), d = SelfTest.picture(3000, 2700, noise: true); r.shot("big.png", d); let t = Date(); r.copy(["big.png"]); let z = r.files.first.map(size) ?? 0
     ok("ChatGPT: \(d.count / 1_048_576) MB becomes less than 20 MB", z > 0 && z <= chatgpt.image, "\(z / 1_048_576) MB in \(Int(Date().timeIntervalSince(t) * 1000)) ms"); r.end() }

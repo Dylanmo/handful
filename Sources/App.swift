@@ -34,6 +34,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     var may: (String?) -> Bool = Access.may
     var inFront: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
     var t3App: () -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first }
+    /// The chat app you were in last. ⌥⇧S and ⌥X from another app go there. T3 when nothing is known yet.
+    var lastChat = App.t3
+    var running: (String) -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+    /// Where a screenshot goes: the chat in front, else the one you used last, else one that is open.
+    func destination() -> (app: NSRunningApplication, chat: ChatApp)? {
+        if let a = target, let c = known(a) { return (a, c) }
+        for b in [lastChat, Self.t3] + ChatApp.all.flatMap(\.bundles) { if let c = ChatApp.of(b), let a = b == Self.t3 ? t3App() : running(b) { return (a, c) } }
+        return nil
+    }
     private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, keys: KeysWindow?, guide: GuideWindow?
     private var item: NSStatusItem?, watched: [URL: DispatchSourceFileSystemObject] = [:], waiting: [URL: DispatchWorkItem] = [:], follow: Timer?
     private var target: NSRunningApplication?, home = NSPoint.zero, asked = false, met: pid_t?
@@ -48,7 +57,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.tidy() }
         for s in Shortcut.allCases where !bind(s) { say("\(s.combo().label) is already used by another app") }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let b = a.bundleIdentifier, ChatApp.of(b) != nil { self?.chat.wake(a.processIdentifier, b) }
+            if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let b = a.bundleIdentifier, ChatApp.of(b) != nil { self?.lastChat = b; self?.chat.wake(a.processIdentifier, b) }
         }
         if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { chat.wake(a.processIdentifier) }
         if ChatApp.t3.here() != nil, !Access.may(Self.t3), !prefs.bool(forKey: "guided") { prefs.set(true, forKey: "guided"); showGuide() }     // once by itself, after that from the menu
@@ -152,6 +161,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if let b = known { p.setFrame(Self.dock(b), display: false) } else { placeLoose(win) }
         appear(s, docked: known != nil)
         p.makeKeyAndOrderFront(nil); p.makeFirstResponder(s)
+        if !inT3, let a = target, let b = a.bundleIdentifier, self.known(a) != nil { chat.wake(a.processIdentifier, b, soon: true) }
         guard inT3, let pid = target?.processIdentifier else { return }
         // The first time T3 needs about two seconds to share its layout. After that a second without a message box means there is none.
         chat.find(pid, seconds: met == pid ? 1 : 4) { [weak self] spot in
@@ -244,7 +254,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func addNewest() {
         close(); watcher.check(now: true); target = inFront()
         let list = store.recent(); guard let s = list.first else { say("No screenshots yet"); return }
-        if inT3 || (t3App() == nil && known(target) != nil) { return paste([s]) }      // T3 not open: then the chat app you are in is the chat
+        if known(target) != nil { return paste([s]) }
         let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
         guard !shots.isEmpty else { return say("Nothing new since your last one") }
         bring(shots)
@@ -279,28 +289,44 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     /// On the clipboard to stay, because you paste it yourself once you are in the right chat. That paste is what marks it as used.
     private func offer(_ s: Shot) {
-        guard let t = t3App() else { copy([s], hasT3() ? "T3 is not open. " : ""); return }
+        guard let to = destination() else { copy([s], hasT3() ? "T3 is not open. " : ""); return }
+        ready([s], for: to.chat) { _ in
+            if let l = to.chat.fresh.flatMap(URL.init(string:)), self.link(l) { return self.say("Copied. A new chat in \(to.chat.name): press ⌘V.") }
+            self.chat.raise(to.app) { ok in
+                guard ok else { return self.say("\(to.chat.name) did not come to the front. 1 copied. Press ⌘V to paste it.") }
+                guard to.chat == .t3 else { return self.say("Copied. Go to a chat, then press ⌘V.") }
+                self.chat.search(to.app.processIdentifier) { self.say($0 ? "Copied. Choose a chat, then press ⌘V." : "Copied. Go to a chat, then press ⌘V.") }
+            }
+        }
+    }
+    /// On the clipboard to stay, in a size this app takes.
+    private func ready(_ shots: [Shot], for app: ChatApp, then: @escaping (Int) -> Void) {
         let cache = cache
         work.async {
-            let urls = Self.files([s], [:], for: .t3, cache: cache)
+            let urls = Self.files(shots, [:], for: app, cache: cache)
             DispatchQueue.main.async {
-                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
-                self.chat.raise(t) { ok in
-                    guard ok else { return self.say("T3 did not come to the front. 1 copied. Press ⌘V to paste it.") }
-                    self.chat.search(t.processIdentifier) { self.say($0 ? "Copied. Choose a chat, then press ⌘V." : "Copied. Go to a chat, then press ⌘V.") }
-                }
+                guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }
+                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent(); then(urls.count)
             }
         }
     }
 
-    /// Into the chat that is open in T3, wherever you are now.
+    var link: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var hasT3: () -> Bool = { ChatApp.t3.here() != nil }
+    /// Into the chat you used last, wherever you are now. Without the OK for that app it still comes to the front, and you press ⌘V.
     private func bring(_ shots: [Shot]) {
-        guard let t = t3App() else { return known(target).map { $0 != .t3 } ?? false ? paste(shots) : copy(shots, hasT3() ? "T3 is not open. " : "") }
-        guard may(Self.t3) else { copy(shots); if !asked { asked = true; showGuide() }; return }
-        chat.raise(t) { [weak self] ok in
-            guard let self else { return }; guard ok else { return self.copy(shots, "T3 did not come to the front. ") }
-            self.target = t; self.send(shots, to: t.processIdentifier, "T3", chatty: true, seconds: 4, back: t)
+        guard let to = destination() else { return copy(shots, hasT3() ? "T3 is not open. " : "") }
+        let name = to.chat.name
+        guard may(to.app.bundleIdentifier ?? Self.t3) else {
+            if to.chat == .t3 { copy(shots); if !asked { asked = true; showGuide() }; return }
+            return ready(shots, for: to.chat) { n in
+                self.store.markUsed(shots, app: name)
+                self.chat.raise(to.app) { ok in self.say("\(ok ? "" : "\(name) did not come to the front. ")\(n) copied. Press ⌘V to paste \(n == 1 ? "it" : "them").\(to.chat.note(n))") }
+            }
+        }
+        chat.raise(to.app) { [weak self] ok in
+            guard let self else { return }; guard ok else { return self.copy(shots, "\(name) did not come to the front. ") }
+            self.target = to.app; self.send(shots, to: to.app.processIdentifier, name, chatty: to.chat == .t3, seconds: 4, back: to.app)
         }
     }
     func paste(_ shots: [Shot]) {
@@ -327,7 +353,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         var back = back
         func press() {
             // Another app took the front back? Once more, but only when it was Handful that brought T3 there
-            if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("T3 lost the front, once more"); return chat.raise(t) { $0 ? into() : yours("T3 did not stay in front. ") } }
+            if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("\(name) lost the front, once more"); return chat.raise(t) { $0 ? into() : yours("\(name) did not stay in front. ") } }
             guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing"), clipboard still ours \(loan.has(turn))"); return yours() }
             chat.paste(into: pid) { ok in
                 self.store.markUsed(shots, app: name); if ok, let n = app?.note(urls.count), !n.isEmpty { self.say(String(n.dropFirst())) }

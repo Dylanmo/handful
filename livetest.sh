@@ -8,12 +8,13 @@ idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/{print int($NF/1e9);exit}' }
 front() { lsappinfo info -only bundleid "$(lsappinfo front)" | grep -q com.t3tools.t3code }
 locked() { ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes' }
 allowed() { rm -f build/status.txt; open -n -g "$A" --args --status "$PWD/build/status.txt"; sleep 1.5; grep -q "T3: true" build/status.txt }
+busy() { (( $(sysctl -n vm.loadavg | awk '{print int($2)}') > 60 )) }      # above this an app answers so late that a test says nothing
 LOCK=/tmp/handful-screen.lock   # one test at a time for the whole Mac, also from another copy of this project (any.sh)
 take() { mkdir $LOCK 2>/dev/null && echo $$ > $LOCK/pid && return 0; local p=$(cat $LOCK/pid 2>/dev/null); [[ -n "$p" ]] && ! kill -0 $p 2>/dev/null && rm -r $LOCK; return 1 }
 trap '[[ "$(cat $LOCK/pid 2>/dev/null)" == $$ ]] && rm -r $LOCK' EXIT; trap 'exit 1' INT TERM
 for i in {1..3000}; do
-  if [ $(idle) -ge $Q ] && front && ! locked && build/livetest --mic >/dev/null && take; then
-    if allowed; then echo "== $(date +%T)"; pkill -x Handful; sleep 0.5; build/livetest "$O" "$A" ${@:3}; K=$?; sleep 0.5; open -g "$REAL"; exit $K; fi
+  if [ $(idle) -ge $Q ] && front && ! locked && ! busy && build/livetest --mic >/dev/null && take; then
+    if allowed; then echo "== $(date +%T)"; pkill -f "Applications/Handful.app/Contents/MacOS/Handful"; sleep 0.5; build/livetest "$O" "$A" ${@:3}; K=$?; sleep 0.5; open -g "$REAL"; exit $K; fi
     sleep 5
   fi
   sleep 2
