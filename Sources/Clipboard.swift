@@ -32,7 +32,8 @@ final class ClipboardWatcher {
 
     /// With `now` everything on the clipboard is saved before this returns. Needed right before the strip opens or something is added: a screenshot from a moment ago is the one that is meant.
     func check(now: Bool = false) {
-        if board.changeCount != seen {
+        // Another app first empties the clipboard and then fills it. Empty means: not there yet, look again.
+        if board.changeCount != seen, !(board.types ?? []).isEmpty {
             seen = board.changeCount
             if Self.isScreenshot(board.types ?? []) {
                 if let d = board.data(forType: .png) { onPicture(d) }

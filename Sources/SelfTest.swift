@@ -67,6 +67,7 @@ enum SelfTest {
         // A screenshot from a moment ago is there before the timer has looked
         board.clearContents(); board.setData(picture(81, 50), forType: .png); w.check(now: true); ok("⌥⇧S right after a screenshot already sees it", got == 2)
         let tiff = NSBitmapImageRep(data: picture(82, 50))!.tiffRepresentation!; board.clearContents(); board.setData(tiff, forType: .tiff); w.check(); w.check(now: true); ok("also while it is still being converted", got == 3); spin(0.3); ok("and then not a second time", got == 3)
+        board.clearContents(); w.check(); board.setData(picture(85, 50), forType: .png); w.check(); ok("looking just before the picture lands does not miss it", got == 4)
         got = 1
 
         // Two adds in a row are one loan of the clipboard

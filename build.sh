@@ -6,7 +6,7 @@ cd "${0:A:h}"
 SIGN=-; BUNDLE_ID=; [[ -f local.env ]] && source ./local.env
 A=build/Handful.app
 rm -rf "$A"; mkdir -p "$A/Contents/MacOS"
-MODE=-Onone; [[ "$1" == install ]] && MODE=-O   # test builds are quick, the installed one is optimised
+MODE=-Onone; [[ "$1" == install || "$1" == final ]] && MODE=-O   # test builds are quick, the installed one is optimised. "final" makes that one without installing it, for livetest.sh
 swiftc $MODE -swift-version 5 -target $(uname -m)-apple-macos15.4 Sources/*.swift -o "$A/Contents/MacOS/Handful"
 cp Info.plist "$A/Contents/Info.plist"
 [[ -n "$BUNDLE_ID" ]] && plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$A/Contents/Info.plist"
