@@ -63,7 +63,7 @@ If you build again, macOS may ask for the permission again. To avoid that, make 
 
 `./build.sh && build/Handful.app/Contents/MacOS/Handful --selftest` needs no permission and does not touch your screenshots or clipboard.
 
-`./livetest.sh <folder>` tests the installed app on the real T3. It takes over mouse, keyboard and clipboard for half a minute.
+`./livetest.sh <folder>` tests the installed app on the real T3. It takes over mouse, keyboard and clipboard for half a minute. With `APP=<path>` in front it tests another copy, for example a new build before you install it. `./build.sh install` runs the self-test first and installs nothing when a check fails.
 
 ## Remove it
 

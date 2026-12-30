@@ -27,16 +27,37 @@ final class ClipboardWatcher {
         return t.isDisjoint(with: ["public.file-url", "public.html", "public.url", "public.utf8-plain-text", "public.rtf", "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
     }
 
-    func check() {
-        guard board.changeCount != seen else { return }
-        seen = board.changeCount
-        guard Self.isScreenshot(board.types ?? []) else { return }
-        let png = board.data(forType: .png), tiff = png == nil ? board.data(forType: .tiff) : nil
-        work.async { [weak self] in
-            guard let d = png ?? tiff.flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) else { return }
-            DispatchQueue.main.async { self?.onPicture(d) }
+    private var turning: [Int: Data] = [:]      // TIFFs that are still being turned into a PNG
+    private static func png(_ tiff: Data) -> Data? { NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) }
+
+    /// With `now` everything on the clipboard is saved before this returns. Needed right before the strip opens or something is added: a screenshot from a moment ago is the one that is meant.
+    func check(now: Bool = false) {
+        if board.changeCount != seen {
+            seen = board.changeCount
+            if Self.isScreenshot(board.types ?? []) {
+                if let d = board.data(forType: .png) { onPicture(d) }
+                else if let t = board.data(forType: .tiff) {
+                    let n = seen; turning[n] = t
+                    if !now { work.async { [weak self] in let d = Self.png(t); DispatchQueue.main.async { if self?.turning.removeValue(forKey: n) != nil, let d { self?.onPicture(d) } } } }
+                }
+            }
         }
+        if now { let left = turning.sorted { $0.key < $1.key }; turning = [:]; left.forEach { if let d = Self.png($0.value) { onPicture(d) } } }
     }
+}
+
+/// Handful borrows the clipboard to paste, and gives it back. Adding twice in a row is one loan: what goes back is what was there before the first.
+final class Loan {
+    private let board: NSPasteboard
+    private var old: [NSPasteboardItem] = [], mine = -1
+    init(_ board: NSPasteboard = .general) { self.board = board }
+    var running: Bool { board.changeCount == mine }
+    /// Puts the files on the clipboard. The number that comes back belongs to this turn.
+    func take(_ urls: [URL]) -> Int { if !running { old = Paster.snapshot(board) }; Paster.write(urls, to: board); mine = board.changeCount; return mine }
+    /// Not when something new was copied meanwhile, or when a later turn is still busy.
+    func giveBack(_ turn: Int) -> Bool { guard running, turn == mine else { return false }; Paster.restore(old, to: board); old = []; mine = -1; return true }
+    /// The files stay on the clipboard, for the user to paste.
+    func leave(_ turn: Int? = nil) { if turn == nil || turn == mine { old = []; mine = -1 } }
 }
 
 enum Paster {

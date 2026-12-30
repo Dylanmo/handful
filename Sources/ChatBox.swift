@@ -7,6 +7,10 @@ final class ChatBox {
     struct Spot { let box: NSRect; fileprivate let text: AXUIElement }
     private let work = DispatchQueue(label: "handful.chatbox", qos: .userInitiated)
     private var last: Spot?     // only touched on `work`
+    private let gate = NSLock(); private var turn = 0
+    /// Every new question ends the search that is still running, so adding never waits for it.
+    @discardableResult func stop() -> Int { gate.lock(); defer { gate.unlock() }; turn += 1; return turn }
+    private func on(_ n: Int) -> Bool { gate.lock(); defer { gate.unlock() }; return n == turn }
 
     private static func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil }
     private static func frame(_ e: AXUIElement) -> CGRect? {
@@ -17,22 +21,31 @@ final class ChatBox {
     private static func root(_ pid: pid_t) -> AXUIElement { let a = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(a, 1); return a }
     private static func field(_ e: AXUIElement, _ until: Date) -> AXUIElement? {
         if Date() > until { return nil }
-        if get(e, kAXRoleAttribute) as? String == kAXTextAreaRole { return (get(e, "AXDOMClassList") as? [String])?.contains { $0.hasPrefix("composer") } == true ? e : nil }
+        if get(e, kAXRoleAttribute) as? String == kAXTextAreaRole { return known(get(e, "AXDOMClassList") as? [String] ?? []) ? e : nil }
         for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).reversed() { if let f = field(c, until) { return f } }
         return nil
+    }
+
+    static func known(_ classes: [String]) -> Bool { classes.contains { $0.hasPrefix("composer") } }
+    /// T3 may give its message box another name one day. Then the wide text area with the cursor in it will do, but never a terminal.
+    static func stands(in role: String?, _ classes: [String], _ size: CGSize) -> Bool { role == kAXTextAreaRole && size.width >= 280 && !classes.contains { $0.contains("xterm") || $0.contains("terminal") } }
+    private static func cursor(_ app: AXUIElement) -> AXUIElement? {
+        guard let f = get(app, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement
+        return stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e)?.size ?? .zero) ? e : nil
     }
 
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
     func wake(_ pid: pid_t) { guard Access.may(App.t3) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
 
-    private func search(_ pid: pid_t, _ seconds: Double) -> Spot? {
-        let a = Self.root(pid), end = Date().addingTimeInterval(seconds)
+    private func search(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
+        let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
         AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         repeat {
             if let w = Self.get(a, kAXFocusedWindowAttribute) ?? Self.get(a, kAXMainWindowAttribute), let t = Self.field(w as! AXUIElement, end), let s = Self.measure(t) { last = s; return s }
+            if Date().timeIntervalSince(start) > seconds / 2, let t = Self.cursor(a), let s = Self.measure(t) { last = s; return s }
             usleep(60_000)
-        } while Date() < end
-        last = nil; return nil
+        } while Date() < end && on(n)
+        if on(n) { last = nil }; return nil
     }
     /// The card is the first thing around the text that is clearly wider, with its thin border. T3's own drawers and tabs on top do not count: the strip covers those while it is open.
     static func around(_ text: CGRect, _ parents: [CGRect]) -> CGRect? {
@@ -51,20 +64,19 @@ final class ChatBox {
 
     func find(_ pid: pid_t, seconds: Double, done: @escaping (Spot?) -> Void) {
         guard Access.may(App.t3) else { return done(nil) }
-        work.async { let s = self.search(pid, seconds); DispatchQueue.main.async { done(s) } }
+        let n = stop(); work.async { let s = self.search(pid, seconds, n); DispatchQueue.main.async { done(s) } }
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
     func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
     /// Work with another app never on the main thread: that app may be slow to answer.
     func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { work.async { let ok = Paster.paste(into: pid); DispatchQueue.main.async { done(ok) } } }
-    /// Puts the cursor in the message box, so a paste always lands in the chat.
+    /// Puts the cursor in the message box, so a paste always lands in the chat. Says no when T3 shows no message box, for example in its settings.
     func focus(_ pid: pid_t, done: @escaping (Bool) -> Void) {
         guard Access.may(App.t3) else { return done(false) }
+        let n = stop()
         work.async {
             var ok = false
-            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, 1.5))?.text {
-                ok = AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success; usleep(70_000)
-            }
+            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, 1.5, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
             DispatchQueue.main.async { done(ok) }
         }
     }

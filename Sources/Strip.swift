@@ -2,6 +2,7 @@ import AppKit
 
 protocol StripHost: AnyObject {
     var targetName: String { get }
+    var pastes: Bool { get }        // false: this app gets a copy, and the user presses ⌘V
     func paste(_ shots: [Shot])
     func copy(_ shots: [Shot])
     func dropped(_ shots: [Shot])
@@ -88,7 +89,7 @@ final class Card: NSView, NSDraggingSource {
         super.init(frame: NSRect(x: 0, y: 0, width: shape.width + 2 * Self.edge, height: Self.high + 2 * Self.edge))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Screenshot \(Self.clock(s.date))"); setAccessibilityHelp(used.map { "Already used in \($0)" })
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        if now { image = Thumbs.load(s.url, side: Self.side) } else { Thumbs.fetch(s.url, side: Self.side) { [weak self] in self?.image = $0; self?.needsDisplay = true } }
+        if let i = now ? Thumbs.load(s.url, side: Self.side) : Thumbs.ready(s.url, side: Self.side) { image = i } else { Thumbs.fetch(s.url, side: Self.side) { [weak self] in self?.image = $0; self?.needsDisplay = true } }
     }
     required init?(coder: NSCoder) { nil }
     static func clock(_ d: Date) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "HH:mm"; return f.string(from: d) }
@@ -260,10 +261,11 @@ final class Strip: NSView {
         let keys = Pill("Keys") { [weak self] in self?.host.showKeys() }
         var views: [NSView], room = bounds.width - t.frame.maxX - 24
         if picked.isEmpty {
-            views = [KeyHint([.key("A"), .word("to"), .key(cards.count < 9 ? Self.letters[cards.count - 1].1 : "L"), .word("picks")]), KeyHint([.key("↩"), .word(focus == 0 ? "adds the newest" : "adds this one")]), keys]
+            views = [KeyHint([.key("A"), .word("to"), .key(cards.count < 9 ? Self.letters[cards.count - 1].1 : "L"), .word("picks")]), KeyHint([.key("↩"), .word((host.pastes ? "adds " : "copies ") + (focus == 0 ? "the newest" : "this one"))]), keys]
         } else {
-            let app = host.targetName, name = app == "T3" ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
+            let app = host.targetName, name = !host.pastes ? "Copy \(picked.count) ↩" : app == "T3" ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
             views = [keys, Pill("Clear") { [weak self] in self?.clear() }, Pill("Copy") { [weak self] in self.map { $0.host.copy($0.picked) } }, Pill(name, hot: true) { [weak self] in self.map { $0.host.paste($0.picked) } }]
+            if !host.pastes { views.remove(at: 2) }     // one Copy is enough
         }
         while views.count > 1, views.reduce(0, { $0 + $1.frame.width + 12 }) > room { views.removeFirst() }      // a narrow chat shows less
         room = bounds.width - 8
@@ -284,6 +286,8 @@ final class Strip: NSView {
     func addNow(_ s: Shot) { host.paste(beforeClick.contains(s) ? beforeClick : beforeClick + [s]) }
     /// A row of screenshots is a story: picked in the order they were taken.
     func pickAll(_ g: Group) { for s in g.shots.reversed() where !picked.contains(s) { picked.append(s) }; walked = false; update() }
+    /// The same picture at a new place, after Keep. It stays picked.
+    func moved(_ a: Shot, to b: Shot) { picked = picked.map { $0 == a ? b : $0 }; if anchor == a { anchor = b } }
     func clear() { picked = []; walked = false; focus = 0; update() }
     func look(at s: Shot) { focus = all.firstIndex(of: s) ?? focus; walked = true; update(); host.peek(s) }
 
@@ -305,6 +309,7 @@ final class Strip: NSView {
             if shift { beforeClick = picked; addNow(list[i]) } else { toggle(list[i]); reveal(i) }
             return
         }
+        if e.isARepeat, [36, 76, 49].contains(e.keyCode) { return }     // held down a little long: still once
         switch e.keyCode {
         case 53: if host.peeking { host.peek(nil) } else { host.close() }
         case 36, 76: if !picked.isEmpty { host.paste(picked) } else if let here { host.paste([here]) }

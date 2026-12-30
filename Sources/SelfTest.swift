@@ -3,7 +3,7 @@ import AppKit
 /// Checks that need no permission, touch no real screenshot and never use the real clipboard: Handful --selftest
 enum SelfTest {
     final class Host: StripHost {
-        var log: [String] = [], peeked: Shot?, targetName = "T3"
+        var log: [String] = [], peeked: Shot?, targetName = "T3", pastes = true
         func n(_ s: [Shot]) -> String { s.map { $0.url.deletingPathExtension().lastPathComponent }.joined(separator: ",") }
         func paste(_ s: [Shot]) { log.append("paste " + n(s)) }
         func copy(_ s: [Shot]) { log.append("copy " + n(s)) }
@@ -54,6 +54,18 @@ enum SelfTest {
         w.check(); spin(0.1); ok("same picture is caught once", got == 1)
         board.clearContents(); board.setString("secret", forType: .string); w.check(); spin(0.1); ok("text is left alone", got == 1)
 
+        // A screenshot from a moment ago is there before the timer has looked
+        board.clearContents(); board.setData(picture(81, 50), forType: .png); w.check(now: true); ok("⌥⇧S right after a screenshot already sees it", got == 2)
+        let tiff = NSBitmapImageRep(data: picture(82, 50))!.tiffRepresentation!; board.clearContents(); board.setData(tiff, forType: .tiff); w.check(); w.check(now: true); ok("also while it is still being converted", got == 3); spin(0.3); ok("and then not a second time", got == 3)
+        got = 1
+
+        // Two adds in a row are one loan of the clipboard
+        let loan = Loan(board); board.clearContents(); board.setString("my text", forType: .string); let l1 = loan.take([tmp.appendingPathComponent("x.png")]), l2 = loan.take([tmp.appendingPathComponent("y.png")])
+        ok("the first turn does not give back too early", !loan.giveBack(l1) && loan.running); ok("two adds in a row: your own clipboard comes back", loan.giveBack(l2) && board.string(forType: .string) == "my text")
+        let l3 = loan.take([tmp.appendingPathComponent("x.png")]); board.clearContents(); board.setString("newer", forType: .string); ok("something you copied meanwhile stays", !loan.giveBack(l3) && board.string(forType: .string) == "newer")
+        let l4 = loan.take([tmp.appendingPathComponent("x.png")]), l5 = loan.take([tmp.appendingPathComponent("y.png")]); loan.leave(l4); ok("a first turn that fails does not spoil the second", loan.giveBack(l5) && board.string(forType: .string) == "newer")
+        w.ignoreCurrent()
+
         // Paste: several files, in order, and the old clipboard comes back
         let trio = ["1", "2", "3"].map { file(tmp, "\($0).png", small, age: 0, from: now) }
         board.clearContents(); board.setString("old text", forType: .string); let old = Paster.snapshot(board)
@@ -65,8 +77,9 @@ enum SelfTest {
         // Storage
         let u = store.saveClipboard(png: small)!, u2 = store.saveClipboard(png: small)!
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
-        ok("name has the normal year, not the Thai one", u.lastPathComponent.hasPrefix("Clipboard \(year)-")); ok("two in one second both stay", u != u2)
-        try! fm.removeItem(at: u); try! fm.removeItem(at: u2)
+        ok("name has the normal year, not the Thai one", u.lastPathComponent.hasPrefix("Clipboard \(year)-")); ok("the same picture twice is kept once", u.lastPathComponent == u2.lastPathComponent && store.recent().count == 1)
+        let u3 = store.saveClipboard(png: picture(83, 50))!, u4 = store.saveClipboard(png: picture(84, 50))!; ok("two in one second both stay", u3 != u4 && u3 != u); try! fm.removeItem(at: u3); try! fm.removeItem(at: u4)
+        try! fm.removeItem(at: u)
         _ = file(saved, "Screenshot 2569-12-18.png", small, age: 9 * 86400, from: now); _ = file(saved, "a.png", small, age: 60, from: now); _ = file(saved, "film.mov", small, age: 5, from: now)
         ok("sorted by time, not by name; no films", store.recent().map(\.url.lastPathComponent) == ["a.png", "Screenshot 2569-12-18.png"])
         let desk = tmp.appendingPathComponent("Desktop"); try! fm.createDirectory(at: desk, withIntermediateDirectories: true)
@@ -90,6 +103,8 @@ enum SelfTest {
         let pile = Store.fitted(Array(repeating: Shot(url: nine, date: now, bytes: m, fromClipboard: false), count: 10), cache: cache)
         ok("ten of \(m / 1_048_576) MB fit in 80 MB", m <= Limits.image && m * 10 > Limits.message && pile.map { try! $0.resourceValues(forKeys: [.fileSizeKey]).fileSize! }.reduce(0, +) <= Limits.message)
 
+        let fresh = Store.tidyCopies(cache), later = Store.tidyCopies(cache, now: Date().addingTimeInterval(4000)); ok("the smaller copies do not stay behind", fresh == 0 && later > 0 && (try! fm.contentsOfDirectory(atPath: cache.path)).isEmpty && fm.fileExists(atPath: big.path))
+
         // The strip
         func shot(_ s: String, _ min: Double) -> Shot { Shot(url: tmp.appendingPathComponent(s + ".png"), date: now.addingTimeInterval(-min * 60), bytes: 1, fromClipboard: true) }
         let shots = [shot("a", 1), shot("b", 20), shot("c", 21), shot("d", 22), shot("e", 60), shot("f", 90), shot("g", 1500)]
@@ -104,6 +119,19 @@ enum SelfTest {
         s.toggle(shots[1]); s.toggle(shots[4], range: true); ok("shift-click takes the row", s.picked.count == 4); s.clear()
         s.show(shots, now: now); key(124); key(49); ok("Space looks at the one in focus", host.peeked == shots[1]); key(53); ok("Esc first closes the preview", host.peeked == nil && host.log.last != "close"); key(53); ok("then the strip", host.log.last == "close")
         key(124, .shift); ok("shift and arrow picks", s.picked == [shots[1], shots[2]]); key(8, .command); ok("Command C copies", host.log.last == "copy b,c")
+
+        // Keep moves the file, the pick stays
+        s.show(shots, now: now); s.clear(); s.toggle(shots[1]); s.toggle(shots[0]); let kept = Shot(url: tmp.appendingPathComponent("kept/b.png"), date: shots[1].date, bytes: 1, fromClipboard: true)
+        s.moved(shots[1], to: kept); s.show([shots[0], kept] + shots[2...], now: now); ok("Keep does not take away your pick", s.picked == [kept, shots[0]]); s.clear(); s.show(shots, now: now)
+        // Words that are true: without permission for an app it is a copy
+        func pills(_ v: NSView) -> [String] { v.subviews.flatMap { [($0 as? Pill)?.accessibilityLabel()].compactMap { $0 } + pills($0) } }
+        s.toggle(shots[0]); let inChat = pills(s); host.targetName = "Mail"; host.pastes = false; s.clear(); s.toggle(shots[0]); let inMail = pills(s)
+        ok("says Add in T3, and Copy where you paste yourself", inChat.contains("Add 1 ↩") && inMail.contains("Copy 1 ↩") && !inMail.contains("Copy") && !inMail.contains { $0.hasPrefix("Paste") }); host.targetName = "T3"; host.pastes = true; s.clear()
+        // Space held down a little long
+        let hold = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: true, keyCode: 49)!
+        key(49); s.keyDown(with: hold); ok("Space held down does not flicker", host.peeked != nil); host.peeked = nil; s.clear()
+        // Pictures that were loaded before are there without a grey moment
+        let quick = file(tmp, "quick.png", small, age: 0, from: now); ok("not loaded yet", Thumbs.ready(quick, side: Card.side) == nil); _ = Thumbs.load(quick, side: Card.side); ok("a picture seen before is there at once", Thumbs.ready(quick, side: Card.side) != nil)
 
         // Every other key
         s.show(shots, now: now); s.clear(); key(2); key(0); ok("letters pick: D then A", s.picked == [shots[2], shots[0]]); key(2); ok("the same letter takes it out", s.picked == [shots[0]])
@@ -139,6 +167,16 @@ enum SelfTest {
         let box = ChatBox.around(CGRect(x: 115, y: 1269, width: 1023, height: 78), up)
         ok("finds the message box itself, not the drawer on top", box.map { $0.minX == 96 && $0.minY == 1250 && $0.width == 1060 } ?? false)
         ok("the strip sits on it, 22 px in on both sides", App.dock(NSRect(x: 96, y: 28, width: 1060, height: 162)) == NSRect(x: 118, y: 189, width: 1016, height: Strip.height))
+
+        ok("a message box with another name still counts, a terminal does not", ChatBox.known(["composer-editor"]) && !ChatBox.known(["prompt"]) && ChatBox.stands(in: "AXTextArea", ["prompt"], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextArea", ["xterm-helper-textarea"], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextField", [], CGSize(width: 1000, height: 60)) && !ChatBox.stands(in: "AXTextArea", [], CGSize(width: 120, height: 20)))
+        func w2(_ p: Int, _ x: Double, _ wide: Double, _ high: Double, layer: Int = 0) -> [String: Any] { [kCGWindowOwnerPID as String: pid_t(p), kCGWindowLayer as String: layer, kCGWindowBounds as String: CGRect(x: x, y: 0, width: wide, height: high).dictionaryRepresentation] }
+        ok("two windows: the one in front, not the biggest", App.front([w2(9, 1, 900, 900), w2(5, 2, 2000, 28), w2(5, 3, 800, 600), w2(5, 4, 2560, 1440)], 5)?.minX == 3 && App.front([w2(9, 1, 900, 900)], 5) == nil)
+
+        // The preview stays on the screen
+        let desk1 = NSRect(x: 0, y: 0, width: 2560, height: 1440), left = App.beside(NSRect(x: 20, y: 190, width: 600, height: 150), NSSize(width: 1100, height: 700), in: desk1)
+        ok("preview next to the left edge stays on the screen", left == NSPoint(x: 8, y: 354))
+        let high = NSRect(x: 800, y: 1230, width: 700, height: 150), roomy = App.room(high, in: desk1), low = App.beside(high, NSSize(width: 900, height: 600), in: desk1)
+        ok("strip at the top of the screen: preview below it, and big enough", roomy.height > 1000 && low.y == 616); ok("normally above it", App.room(NSRect(x: 800, y: 190, width: 700, height: 150), in: desk1).height == 1062)
 
         // Shortcuts
         func ev(_ c: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)! }

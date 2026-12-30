@@ -45,6 +45,8 @@ enum Thumbs {
         cache.setObject(img, forKey: key)
         return img
     }
+    /// Only when it was loaded before. Then it is there from the first moment, without a grey flash.
+    static func ready(_ url: URL, side: Int) -> NSImage? { cache.object(forKey: "\(url.path)#\(side)" as NSString) }
     static func fetch(_ url: URL, side: Int, done: @escaping (NSImage?) -> Void) {
         work.async { let i = load(url, side: side); DispatchQueue.main.async { done(i) } }
     }

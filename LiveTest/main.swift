@@ -38,11 +38,12 @@ for (i, v) in sizes.enumerated() { _ = SelfTest.file(saved, "\(tag)-\(i + 1).png
 
 let root = AXUIElementCreateApplication(t3.processIdentifier); AXUIElementSetMessagingTimeout(root, 2)
 func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+var also: [String] = []      // a sample that came in through the clipboard gets its name from Handful
 /// Only buttons about our own samples. Other names are not printed or kept.
 func removers() -> [AXUIElement] {
     guard let w = get(root, kAXMainWindowAttribute) else { return [] }; var found: [AXUIElement] = [], n = 0
     func walk(_ e: AXUIElement) { n += 1; if n > 20000 { return }
-        if get(e, kAXRoleAttribute) as? String == kAXButtonRole { for k in [kAXDescriptionAttribute, kAXTitleAttribute] { if let s = get(e, k) as? String, s.hasPrefix("Remove \(tag)") { found.append(e); break } } }
+        if get(e, kAXRoleAttribute) as? String == kAXButtonRole { for k in [kAXDescriptionAttribute, kAXTitleAttribute] { if let s = get(e, k) as? String, s.hasPrefix("Remove \(tag)") || also.contains(where: { s.hasPrefix("Remove \($0)") }) { found.append(e); break } } }
         for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(c) } }
     walk(w as! AXUIElement); return found
 }
@@ -123,5 +124,15 @@ if inFront() { key(kVK_ANSI_S, [.maskAlternate, .maskShift]); let t = until(5) {
 // 7. A screenshot on the clipboard is caught
 let folder = tmp.appendingPathComponent("base/Clipboard"); func caught() -> Int { (try? fm.contentsOfDirectory(atPath: folder.path).count) ?? 0 }; let had = caught()
 NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(640, 400, text: "clip"), forType: .png)
-ok("a clipboard screenshot is caught", until(4) { caught() == had + 1 } != nil); Paster.restore(clip)
+ok("a clipboard screenshot is caught", until(4) { caught() == had + 1 } != nil); spin(1)
+
+// 8. A screenshot, and ⌥⇧S in the same moment: that one goes in, not the one before it
+if inFront() {
+    let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(700, 300, text: "new"), forType: .png); key(kVK_ANSI_S, [.maskAlternate, .maskShift])
+    _ = until(2) { caught() > before.count }; also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }
+    let t = until(5) { removers().count >= 1 }; ok("⌥⇧S right after a screenshot adds that one", also.count == 1 && removers().count == 1 && !removers().contains { ((get($0, kAXDescriptionAttribute) as? String) ?? (get($0, kAXTitleAttribute) as? String) ?? "").hasPrefix("Remove \(tag)") }, ms(t))
+    spin(1.8); ok("and it is still on the clipboard", NSPasteboard.general.data(forType: .png) != nil && NSPasteboard.general.types?.contains(.fileURL) != true); tidyChat(); ok("removed again too", removers().isEmpty)
+}
+Paster.restore(clip)
 finish()

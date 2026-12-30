@@ -74,6 +74,10 @@ final class Store {
 
     @discardableResult
     func saveClipboard(png: Data, at date: Date = Date()) -> URL? {
+        // The same picture copied again: one is enough, it only becomes the newest again.
+        if let l = list(clipFolder, clip: true).max(by: { $0.date < $1.date }), l.bytes == png.count, (try? Data(contentsOf: l.url)) == png {
+            try? FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: l.url.path); return l.url
+        }
         let name = "Clipboard \(Self.stamp(date))"
         var u = clipFolder.appendingPathComponent(name + ".png"), n = 2
         while FileManager.default.fileExists(atPath: u.path) { u = clipFolder.appendingPathComponent("\(name) \(n).png"); n += 1 }
@@ -87,10 +91,20 @@ final class Store {
         old.forEach { remove($0.url) }
         return old.count
     }
+    /// The smaller copies are only needed while T3 reads them. After an hour they go, or a private picture would stay there for ever.
+    @discardableResult
+    static func tidyCopies(_ cache: URL, now: Date = Date()) -> Int {
+        let old = ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []).filter { now.timeIntervalSince((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now) > 3600 }
+        old.forEach { try? FileManager.default.removeItem(at: $0) }; return old.count
+    }
 
-    func keep(_ s: Shot) {
-        guard inFolder(s, clipFolder) else { return }
-        try? FileManager.default.moveItem(at: s.url, to: keptFolder.appendingPathComponent(s.url.lastPathComponent))
+    /// Gives back the same picture at its new place.
+    @discardableResult
+    func keep(_ s: Shot) -> Shot? {
+        guard inFolder(s, clipFolder) else { return nil }
+        let to = keptFolder.appendingPathComponent(s.url.lastPathComponent)
+        guard (try? FileManager.default.moveItem(at: s.url, to: to)) != nil else { return nil }
+        return Shot(url: to, date: s.date, bytes: s.bytes, fromClipboard: true)
     }
     func isKept(_ s: Shot) -> Bool { inFolder(s, keptFolder) }
     private func inFolder(_ s: Shot, _ f: URL) -> Bool { s.url.deletingLastPathComponent().resolvingSymlinksInPath().path == f.resolvingSymlinksInPath().path }

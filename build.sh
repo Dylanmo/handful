@@ -14,6 +14,7 @@ mkdir -p "$A/Contents/Resources"; cp Icon/Handful.icns "$A/Contents/Resources/" 
 # With the same real signature every time macOS keeps the permission after a rebuild. With "-" you give it again.
 codesign --force --sign "$SIGN" "$A"
 if [[ "$1" == install ]]; then
+  "$A/Contents/MacOS/Handful" --selftest > build/selftest.txt 2>/dev/null || { grep -v '^PASS' build/selftest.txt; echo "a check failed, nothing installed"; exit 1; }
   pkill -x Handful || true
   mkdir -p ~/Applications; rm -rf ~/Applications/Handful.app; cp -R "$A" ~/Applications/; open -g ~/Applications/Handful.app
 fi
