@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 /// Where T3's message box is on the screen, so the strip can grow out of it, and a way to put the cursor in it.
 /// T3 shares this only when asked (AXManualAccessibility). Handful reads places and kinds of things, never text.
@@ -37,7 +38,7 @@ class ChatBox {
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
     func wake(_ pid: pid_t) { guard Access.may(App.t3) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
 
-    private func search(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
+    private func look(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
         let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
         AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         repeat {
@@ -64,7 +65,7 @@ class ChatBox {
 
     func find(_ pid: pid_t, seconds: Double, done: @escaping (Spot?) -> Void) {
         guard Access.may(App.t3) else { return done(nil) }
-        let n = stop(); work.async { let s = self.search(pid, seconds, n); DispatchQueue.main.async { done(s) } }
+        let n = stop(); work.async { let s = self.look(pid, seconds, n); DispatchQueue.main.async { done(s) } }
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
     func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
@@ -77,10 +78,12 @@ class ChatBox {
             ("yield", { NSApp.activate(ignoringOtherApps: true); NSApp.yieldActivation(to: a); a.activate(from: .current, options: []) }),
             ("open", { if let u = a.bundleURL { let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: u, configuration: c) { _, e in self.trace("open answered \(e.map { "\(($0 as NSError).code)" } ?? "ok")") } } })
         ]
+        var held = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? 3 : 0      // right after a screenshot the app from before can take the front back, so it has to stay there for a moment
         func look(_ n: Int) {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { trace("T3 in front after \(Int(Date().timeIntervalSince(start) * 1000)) ms, last tried \(n == 0 ? "nothing" : ways[min((n - 1) / 12, ways.count - 1)].0)"); work.async { Self.unfold(pid) }; return done(true) }
+            let there = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid; held = there ? held + 1 : 0
+            if held > 3 { trace("T3 in front after \(Int(Date().timeIntervalSince(start) * 1000)) ms, last tried \(n == 0 ? "nothing" : ways[min((n - 1) / 12, ways.count - 1)].0)"); work.async { Self.unfold(pid) }; return done(true) }
             if n == 80 { trace("T3 never in front"); return done(false) }
-            if n % 12 == 0, n / 12 < ways.count { ways[n / 12].1() }
+            if !there, n % 12 == 0, n / 12 < ways.count { ways[n / 12].1() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(n + 1) }
         }
         look(0)
@@ -90,6 +93,27 @@ class ChatBox {
         let all = get(root(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []; func small(_ w: AXUIElement) -> Bool { get(w, kAXMinimizedAttribute) as? Bool == true }
         if let w = all.first, all.allSatisfy(small) { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
     }
+    /// T3's own search (⌘K): the last chats, every other chat, and a new one in any project.
+    func search(_ pid: pid_t, done: @escaping (Bool) -> Void) {
+        guard Access.may(App.t3) else { return done(false) }
+        let n = stop()
+        work.async {
+            let a = Self.root(pid)
+            // From the message box, because in a terminal ⌘K means something else.
+            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.look(pid, 1.5, n))?.text { AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
+            var ok = Self.searching(a)      // already open? A second ⌘K would close it
+            if !ok, NSRunningApplication(processIdentifier: pid)?.isActive == true {
+                Self.pressCommandK(pid); for _ in 0..<20 where !ok { usleep(50_000); ok = Self.searching(a) }
+                self.trace("search open: \(ok)")
+            }
+            DispatchQueue.main.async { done(ok) }
+        }
+    }
+    /// T3 calls the field in its search plain text (0.1.18). The message box is a text area.
+    static func isSearch(_ role: String?) -> Bool { [kAXTextFieldRole, kAXComboBoxRole, kAXStaticTextRole, "AXSearchField"].contains(role) }
+    private static func searching(_ a: AXUIElement) -> Bool { get(a, kAXFocusedUIElementAttribute).map { isSearch(get($0 as! AXUIElement, kAXRoleAttribute) as? String) } ?? false }
+    /// Only to T3, not to the whole Mac, so the OK for that one app is enough. Once: a second ⌘K closes the search again.
+    private static func pressCommandK(_ pid: pid_t) { for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(kVK_ANSI_K), keyDown: d); e?.flags = .maskCommand; e?.postToPid(pid) } }
     /// Only a demo or a test listens here.
     var trace: (String) -> Void = { _ in }
     /// Work with another app never on the main thread: that app may be slow to answer.
@@ -100,7 +124,7 @@ class ChatBox {
         let n = stop()
         work.async {
             var ok = false
-            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, seconds, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
+            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.look(pid, seconds, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
             DispatchQueue.main.async { done(ok) }
         }
     }

@@ -20,10 +20,11 @@ enum SelfTest {
     final class NoBox: ChatBox { override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(false) }; override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { fatalError("pasted into nothing") } }
     /// T3 as it should be: comes to the front, has a message box, takes the paste. It writes down what was on the clipboard.
     final class GoodBox: ChatBox {
-        let board: NSPasteboard; var raised = 0, comes = true, got: [[String]] = []
+        let board: NSPasteboard; var raised = 0, searched = 0, comes = true, opens = true, got: [[String]] = []
         init(_ b: NSPasteboard) { board = b }
         override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; done(comes) }
         override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(true) }
+        override func search(_ pid: pid_t, done: @escaping (Bool) -> Void) { searched += 1; done(opens) }
         override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { got.append((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.deletingPathExtension().lastPathComponent }); done(true) }
     }
     static let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("handful-test-\(getpid())")
@@ -225,6 +226,20 @@ enum SelfTest {
         ok("⌥X: the new screenshot goes straight into the chat, only that one", good.got == [[name(first9.url)]] && good.raised == raisedBefore + 1 && told.isEmpty && (try! Data(contentsOf: first9.url)) == picture9 && st3.usedIn(first9) == "T3"); spin(1.7); ok("and your clipboard stays yours", b3.string(forType: .string) == "mine")
         picture9 = nil; let many = st3.recent().count; away.shoot(); spin(0.3); ok("stopped with Esc: nothing happens", good.got.count == 1 && told.isEmpty && st3.recent().count == many)
         ok("no letter from the strip is used with Option alone", !Strip.letters.contains { Combo(key: Int($0.0), mods: Combo.shoot.mods) == .shoot }); told = []; good.got = []
+        let other11 = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first!; var looks = 0; away.inFront = { looks += 1; return looks == 2 ? other11 : me }; let raised11 = good.raised
+        picture9 = picture(98, 60); away.shoot(); settle(1); ok("another app takes the front back: T3 comes once more, and it goes in once", good.raised == raised11 + 2 && good.got.count == 1 && told.isEmpty); spin(1.7); good.got = []
+        away.inFront = { other11 }; picture9 = picture(99, 60); away.shoot(); settle(1); ok("it keeps doing that: copied, never into the other app", good.got.isEmpty && told == ["1 copied. Press ⌘V to paste."]); away.inFront = { me }; told = []
+        // The other one: copied, and you choose the chat
+        func onBoard() -> [String] { ((b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).map(name) }
+        let raised10 = good.raised; picture9 = picture(95, 60); away.shoot(choose: true); settle(1); let s10 = st3.recent()[0]
+        ok("⌥⇧X: T3 comes with its search, and nothing goes into the chat that is open", good.raised == raised10 + 1 && good.searched == 1 && good.got.isEmpty && told == ["Copied. Choose a chat, then press ⌘V."]); spin(1.7)
+        ok("the screenshot stays on the clipboard for you, and is still new", onBoard() == [name(s10.url)] && (try! Data(contentsOf: s10.url)) == picture9 && st3.usedIn(s10) == nil)
+        _ = file(mineDir, "x5.png", picture9!, age: 0, from: Date()); var seen10 = false; away.findPasted { seen10 = true }; let w10 = Date(); while !seen10, Date().timeIntervalSince(w10) < 5 { spin(0.02) }; ok("after your ⌘V it counts as used", st3.usedIn(s10) == "T3"); told = []
+        good.opens = false; picture9 = picture(96, 60); away.shoot(choose: true); settle(1); ok("the search did not open: still copied, and it says what to do", told == ["Copied. Go to a chat, then press ⌘V."] && onBoard() == [name(st3.recent()[0].url)]); told = []; good.opens = true
+        good.comes = false; picture9 = picture(97, 60); away.shoot(choose: true); settle(1); ok("T3 does not come: still copied", told == ["T3 did not come to the front. 1 copied. Press ⌘V to paste it."] && good.searched == 2 && onBoard() == [name(st3.recent()[0].url)]); told = []; good.comes = true
+        picture9 = nil; let c10 = b3.changeCount; away.shoot(choose: true); spin(0.3); ok("⌥⇧X stopped with Esc: your clipboard is not touched", b3.changeCount == c10 && told.isEmpty && good.searched == 2)
+        ok("a search field is not a message box", ChatBox.isSearch(kAXTextFieldRole) && ChatBox.isSearch(kAXComboBoxRole) && ChatBox.isSearch(kAXStaticTextRole) && !ChatBox.isSearch(kAXTextAreaRole) && !ChatBox.isSearch(nil))
+        st3.markUsed(st3.recent(), app: "T3")
         away.t3App = { nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []; b3.releaseGlobally()
 
         // 3. Boxes with a number
@@ -274,7 +289,7 @@ enum SelfTest {
         func ev(_ c: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)! }
         ok("⌥S and ⌥⇧S read right", Combo.open.label == "⌥S" && Combo.newest.label == "⌥⇧S"); ok("a bare letter is refused, a function key is fine", Combo(ev(1, [])) == nil && Combo(ev(1, .shift)) == nil && Combo(ev(96, []))?.label == "F5")
         Shortcut.open.save(Combo(key: 5, mods: 256), defs); ok("a changed shortcut is remembered", Shortcut.open.combo(defs).label == "⌘G" && Shortcut.newest.combo(defs) == .newest); Shortcut.open.save(nil, defs); ok("and goes back to normal", Shortcut.open.combo(defs) == .open)
-        let hk = HotKeys(); ok("macOS accepts ⌥S, ⌥⇧S and ⌥X", hk.set(1, .open) {} && hk.set(2, .newest) {} && hk.set(3, .shoot) {}); hk.drop(1); hk.drop(2); hk.drop(3)
+        let hk = HotKeys(); ok("macOS accepts ⌥S, ⌥⇧S, ⌥X and ⌥⇧X", hk.set(1, .open) {} && hk.set(2, .newest) {} && hk.set(3, .shoot) {} && hk.set(4, .choose) {}); for i in 1...4 { hk.drop(UInt32(i)) }
         var asked: [Combo?] = [], paused = false; let kw = KeysWindow(changed: { asked.append($1); return true }, pause: { paused = $0 })
         func button(_ v: NSView, _ t: Int) -> NSButton? { (v as? NSButton).flatMap { $0.tag == t ? $0 : nil } ?? v.subviews.lazy.compactMap { button($0, t) }.first }
         button(kw.contentView!, 1)?.performClick(nil); ok("recording lets go of the old keys first", paused); kw.take(ev(1, [])); ok("and waits for a good one", paused && asked.isEmpty); kw.take(ev(5, [.command, .option])); ok("then takes it", !paused && asked == [Combo(key: 5, mods: 256 | 2048)])

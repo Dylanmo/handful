@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Waits (up to 2 hours) for a quiet moment with T3 in front and no microphone in use, then tests the installed Handful once. The running Handful is stopped for it and started again.
-# ./livetest.sh <folder for pictures> [seconds of quiet, normally 45] [esc: only the Esc key, new: only boxes and ⌥⇧S from another app]
+# ./livetest.sh <folder for pictures> [seconds of quiet, normally 45] [esc: only the Esc key, new: only boxes, ⌥⇧S from another app, ⌥X and ⌥⇧X] [often: ⌥X eight times]
 # APP=<path to another Handful.app> tests that one, for example a new build before it is installed.
 cd "${0:A:h}"; O=${1:-build/live}; Q=${2:-45}; REAL=~/Applications/Handful.app; A=${APP:-$REAL}; mkdir -p "$O" build
 swiftc -Onone -swift-version 5 -target $(uname -m)-apple-macos15.4 $(ls Sources/*.swift | grep -v main.swift) LiveTest/main.swift -o build/livetest 2>/dev/null || { echo 'does not build'; exit 1; }
@@ -10,7 +10,7 @@ locked() { ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes' }
 allowed() { rm -f build/status.txt; open -n -g "$A" --args --status "$PWD/build/status.txt"; sleep 1.5; grep -q "T3: true" build/status.txt }
 for i in {1..3000}; do
   if [ $(idle) -ge $Q ] && front && ! locked && build/livetest --mic >/dev/null; then
-    if allowed; then echo "== $(date +%T)"; pkill -x Handful; sleep 0.5; build/livetest "$O" "$A" $3; K=$?; sleep 0.5; open -g "$REAL"; exit $K; fi
+    if allowed; then echo "== $(date +%T)"; pkill -x Handful; sleep 0.5; build/livetest "$O" "$A" ${@:3}; K=$?; sleep 0.5; open -g "$REAL"; exit $K; fi
     sleep 5
   fi
   sleep 2

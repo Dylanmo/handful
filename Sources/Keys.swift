@@ -5,6 +5,7 @@ import Carbon.HIToolbox
 struct Combo: Equatable {
     var key: Int, mods: Int
     static let open = Combo(key: kVK_ANSI_S, mods: optionKey), newest = Combo(key: kVK_ANSI_S, mods: optionKey | shiftKey), shoot = Combo(key: kVK_ANSI_X, mods: optionKey)      // not a letter that picks in the strip: Option may still be down after ⌥S
+    static let choose = Combo(key: kVK_ANSI_X, mods: optionKey | shiftKey)
 
     init(key: Int, mods: Int) { self.key = key; self.mods = mods }
     /// Nil when it has no Command, Option or Control: that would take a normal letter away everywhere.
@@ -52,9 +53,9 @@ final class HotKeys {
 
 /// Remembers the shortcuts you can change.
 enum Shortcut: UInt32, CaseIterable {
-    case open = 1, newest = 2, shoot = 3
-    var normal: Combo { switch self { case .open: return .open; case .newest: return .newest; case .shoot: return .shoot } }
-    var title: String { switch self { case .open: return "Show or hide the strip"; case .newest: return "Add the newest to the chat, without the strip"; case .shoot: return "Take a screenshot straight into the chat" } }
+    case open = 1, newest = 2, shoot = 3, choose = 4
+    var normal: Combo { switch self { case .open: return .open; case .newest: return .newest; case .shoot: return .shoot; case .choose: return .choose } }
+    var title: String { switch self { case .open: return "Show or hide the strip"; case .newest: return "Add the newest to the chat, without the strip"; case .shoot: return "Take a screenshot straight into the chat"; case .choose: return "Take a screenshot, then choose another chat or a new one" } }
     func combo(_ d: UserDefaults = .standard) -> Combo { (d.array(forKey: "key\(rawValue)") as? [Int]).flatMap { $0.count == 2 ? Combo(key: $0[0], mods: $0[1]) : nil } ?? normal }
     func save(_ c: Combo?, _ d: UserDefaults = .standard) { if let c, c != normal { d.set([c.key, c.mods], forKey: "key\(rawValue)") } else { d.removeObject(forKey: "key\(rawValue)") } }
 }
@@ -112,7 +113,7 @@ final class KeysWindow: NSPanel, NSWindowDelegate {
     }
     private func stop() { if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }; if recording != nil { recording = nil; pause(false) }; titles() }
     private func titles() { for (s, b) in buttons { b.title = s.combo().label } }
-    @objc private func normal() { stop(); let ok = Shortcut.allCases.map { changed($0, nil) }; titles(); say(ok.allSatisfy { $0 } ? "Back to ⌥S, ⌥⇧S and ⌥X." : "One of them is taken by another app.") }
+    @objc private func normal() { stop(); let ok = Shortcut.allCases.map { changed($0, nil) }; titles(); say(ok.allSatisfy { $0 } ? "Back to ⌥S, ⌥⇧S, ⌥X and ⌥⇧X." : "One of them is taken by another app.") }
     func windowWillClose(_ n: Notification) { stop(); say() }
     override func cancelOperation(_ s: Any?) { close() }
 }

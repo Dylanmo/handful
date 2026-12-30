@@ -147,7 +147,7 @@ func drag(_ a: CGPoint, _ b: CGPoint) { calm()
     post(.mouseMoved, a); spin(0.1); post(.leftMouseDown, a); for i in 1...8 { post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * Double(i) / 8, y: a.y + (b.y - a.y) * Double(i) / 8)) }; post(.leftMouseUp, b) }
 if inFront() {
     also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).map { ($0 as NSString).deletingPathExtension }; key(kVK_ANSI_S, .maskAlternate); _ = until(2) { strip() != nil }; spin(0.5); shoot("4-used-are-small")
-    key(kVK_RightArrow); key(kVK_RightArrow); spin(0.1); if !peek() { key(kVK_Space) }; _ = until(2, peek); spin(0.3)
+    spin(0.1); if !peek() { key(kVK_Space) }; _ = until(2, peek); spin(0.3)
     if let q = windows().first(where: { $0.height > 160 }) {
         drag(CGPoint(x: q.midX - 60, y: q.minY + q.height * 0.35), CGPoint(x: q.midX + 60, y: q.minY + q.height * 0.55)); spin(0.3)
         ok("drawing a box keeps the strip and the big picture open", strip() != nil && peek() && inFront())
@@ -171,8 +171,8 @@ if inFront() {
         away(); spin(0.6)
         for i in 1...shots { made += 1; NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(500 + made, 300, text: "\(made)"), forType: .png); _ = until(2) { caught() == before.count + i }; spin(1.1) }
         also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; key(kVK_ANSI_S, [.maskAlternate, .maskShift])
-        let f = until(4, inFront); ok("⌥⇧S brings T3 to the front, \(how)", f != nil && !small(), ms(f)); let t = until(8) { removers().count >= shots }
-        ok("with \(shots == 1 ? "the new screenshot" : "both new screenshots") in the chat", also.count == shots && removers().count == shots, ms(t)); spin(1.8); ok("and your clipboard is back", NSPasteboard.general.types?.contains(.fileURL) != true)
+        let f = until(4, inFront); ok("⌥⇧S brings T3 to the front, \(how)", f != nil && !small(), ms(f)); let t = until(8) { removers().count >= shots }; spin(0.5)
+        ok("with \(shots == 1 ? "the new screenshot" : "both new screenshots") in the chat", also.count == shots && removers().count == shots, "\(ms(t)), \(also.count) taken, \(removers().count) in the chat"); spin(1.8); ok("and your clipboard is back", NSPasteboard.general.types?.contains(.fileURL) != true)
         t3.unhide(); if small() { AXUIElementSetAttributeValue(page, kAXMinimizedAttribute as CFString, kCFBooleanFalse); spin(0.6) }; if !inFront() { t3.activate(); _ = until(2, inFront) }      // whatever happened, T3 is back
         tidyChat(); ok("removed again as well", removers().isEmpty)
     }
@@ -181,12 +181,23 @@ if inFront() {
     // 11. ⌥X: one key, drag an area, and it is in the chat. The area is inside the window of this test
     if (try? String(contentsOfFile: "build/status.txt", encoding: .utf8))?.contains("may take a screenshot: true") != true { print("SKIP ⌥X: macOS has no OK for it yet") }
     else if inFront() {
-        w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true); _ = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; spin(0.3)
-        let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []); key(kVK_ANSI_X, .maskAlternate); spin(1.2)
-        drag(CGPoint(x: 260, y: top - 400), CGPoint(x: 560, y: top - 260)); let s = until(4) { caught() == before.count + 1 }; ok("⌥X and a drag take the screenshot", s != nil, ms(s))
-        if s == nil { sh("/usr/bin/pkill", ["-P", "\(pid)", "screencapture"]) }
-        also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; let t = until(6) { removers().count >= 1 }
-        ok("and it goes straight into the chat, with T3 in front", inFront() && removers().count == 1, ms(t)); spin(1.8); if !inFront() { t3.activate(); _ = until(2, inFront) }; tidyChat(); ok("and is removed again", removers().isEmpty)
+        for _ in 1...(CommandLine.arguments.contains("often") ? 8 : 1) {
+            made += 1; w.backgroundColor = NSColor(hue: CGFloat(made % 12) / 12, saturation: 0.3, brightness: 0.95, alpha: 1); w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true); _ = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; spin(0.3)
+            let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []); key(kVK_ANSI_X, .maskAlternate); spin(1.2)
+            drag(CGPoint(x: 260, y: top - 400), CGPoint(x: 560, y: top - 260)); let s = until(4) { caught() == before.count + 1 }; ok("⌥X and a drag take the screenshot", s != nil, ms(s))
+            if s == nil { sh("/usr/bin/pkill", ["-P", "\(pid)", "screencapture"]) }
+            also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; let t = until(6) { removers().count >= 1 }
+            ok("and it goes straight into the chat, with T3 in front", inFront() && removers().count == 1, ms(t)); spin(1.8); if !inFront() { t3.activate(); _ = until(2, inFront) }; tidyChat(); ok("and is removed again", removers().isEmpty)
+        }
+        // 12. ⌥⇧X: copied, T3 in front with its search. No chat is chosen here: the search is closed again and ⌘V goes into the chat of this test
+        func role() -> String { get(root, kAXFocusedUIElementAttribute).flatMap { get($0 as! AXUIElement, kAXRoleAttribute) as? String } ?? "none" }
+        made += 1; w.backgroundColor = NSColor(hue: CGFloat(made % 12) / 12, saturation: 0.3, brightness: 0.95, alpha: 1); w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true); _ = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; spin(0.3)
+        let before2 = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []); key(kVK_ANSI_X, [.maskAlternate, .maskShift]); spin(1.2)
+        drag(CGPoint(x: 270, y: top - 390), CGPoint(x: 540, y: top - 270)); let s2 = until(4) { caught() == before2.count + 1 }; ok("⌥⇧X and a drag take the screenshot", s2 != nil, ms(s2)); if s2 == nil { sh("/usr/bin/pkill", ["-P", "\(pid)", "screencapture"]) }
+        also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before2.contains($0) }; let o = until(6) { inFront() && ChatBox.isSearch(role()) }
+        ok("T3 comes with its search open, nothing in the chat", o != nil && removers().isEmpty, "\(ms(o)), cursor in \(role())"); ok("and the screenshot is on the clipboard", NSPasteboard.general.types?.contains(.fileURL) == true)
+        if o != nil, inFront() { key(kVK_ANSI_K, .maskCommand); ok("the search closes", until(2) { !ChatBox.isSearch(role()) } != nil, "cursor in \(role())"); spin(0.3) }
+        if inFront(), role() == kAXTextAreaRole { key(kVK_ANSI_V, .maskCommand); let t = until(5) { removers().count >= 1 }; ok("⌘V then puts it in the chat", removers().count == 1, ms(t)); spin(0.5); tidyChat(); ok("and that is removed again", removers().isEmpty) }
     }
     w.orderOut(nil); windowed = false; me.setActivationPolicy(.accessory)
 }

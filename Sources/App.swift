@@ -61,7 +61,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     // MARK: Shortcuts
 
     @discardableResult
-    private func bind(_ s: Shortcut) -> Bool { hot.set(s.rawValue, s.combo()) { [weak self] in switch s { case .open: self?.toggle(); case .newest: self?.addNewest(); case .shoot: self?.shoot() } } }
+    private func bind(_ s: Shortcut) -> Bool { hot.set(s.rawValue, s.combo()) { [weak self] in switch s { case .open: self?.toggle(); case .newest: self?.addNewest(); case .shoot: self?.shoot(); case .choose: self?.shoot(choose: true) } } }
     /// Tries the new keys. If macOS refuses them, the old ones come back.
     private func change(_ s: Shortcut, _ c: Combo?) -> Bool {
         let old = s.combo(); s.save(c); if bind(s) { return true }
@@ -81,7 +81,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         func add(_ t: String, _ a: Selector?, on: Bool? = nil, to n: NSMenu? = nil, tag: Int = 0) { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.tag = tag; if let on { i.state = on ? .on : .off } }
-        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Screenshot into the chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu))
+        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Screenshot into the chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu)); add("Screenshot, then choose the chat   \(Shortcut.choose.combo().label)", #selector(chooseFromMenu))
         add("Keyboard shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
         let may = Access.may(Self.t3); add(may ? "Adds to T3 for you" : "Let Handful add to T3…", may ? nil : #selector(allow), on: may)
         add("Open at login", #selector(login), on: SMAppService.mainApp.status == .enabled)
@@ -93,6 +93,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     @objc private func openFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.open() } }
     @objc private func newestFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.addNewest() } }
     @objc private func shootFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.shoot() } }
+    @objc private func chooseFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.shoot(choose: true) } }
     @objc private func keysFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showKeys() } }
     @objc private func allow() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showGuide() } }
     /// The steps for the macOS on this Mac.
@@ -253,19 +254,35 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         p.terminationHandler = { _ in DispatchQueue.main.async(execute: done) }; if (try? p.run()) == nil { done() }
     }
     private var shooting = false
-    func shoot() {
+    /// With `choose` it does not go into the chat that is open: it is copied, and T3 comes with its search, for another chat or a new one.
+    func shoot(choose: Bool = false) {
         guard !shooting else { return }
         close(); watcher.check(now: true); target = inFront()
         guard mayShoot() else {
             let again = prefs.bool(forKey: "askedShoot"); prefs.set(true, forKey: "askedShoot"); askShoot(again)
-            return say(again ? "Switch on Handful on this page, then press \(Shortcut.shoot.combo(prefs).label) again" : "macOS asks once if Handful may take screenshots")
+            return say(again ? "Switch on Handful on this page, then press \((choose ? Shortcut.choose : .shoot).combo(prefs).label) again" : "macOS asks once if Handful may take screenshots")
         }
         let to = FileManager.default.temporaryDirectory.appendingPathComponent("handful-\(UUID().uuidString).png"); shooting = true
         capture(to) { [weak self] in
             guard let self else { return }; self.shooting = false; defer { try? FileManager.default.removeItem(at: to) }
             guard let png = try? Data(contentsOf: to), !png.isEmpty else { return }
             guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("The screenshot could not be saved") }
-            self.fresh(); self.bring([s])
+            self.fresh(); choose ? self.offer(s) : self.bring([s])
+        }
+    }
+    /// On the clipboard to stay, because you paste it yourself once you are in the right chat. That paste is what marks it as used.
+    private func offer(_ s: Shot) {
+        guard let t = t3App() else { copy([s], "T3 is not open. "); return }
+        let cache = cache
+        work.async {
+            let urls = Self.files([s], [:], chatty: true, cache: cache)
+            DispatchQueue.main.async {
+                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
+                self.chat.raise(t) { ok in
+                    guard ok else { return self.say("T3 did not come to the front. 1 copied. Press ⌘V to paste it.") }
+                    self.chat.search(t.processIdentifier) { self.say($0 ? "Copied. Choose a chat, then press ⌘V." : "Copied. Go to a chat, then press ⌘V.") }
+                }
+            }
         }
     }
 
@@ -275,7 +292,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         guard may(Self.t3) else { copy(shots); if !asked { asked = true; showGuide() }; return }
         chat.raise(t) { [weak self] ok in
             guard let self else { return }; guard ok else { return self.copy(shots, "T3 did not come to the front. ") }
-            self.target = t; self.send(shots, to: t.processIdentifier, "T3", chatty: true, seconds: 4)
+            self.target = t; self.send(shots, to: t.processIdentifier, "T3", chatty: true, seconds: 4, back: t)
         }
     }
     func paste(_ shots: [Shot]) {
@@ -286,27 +303,31 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         }
         send(shots, to: target?.processIdentifier, targetName, chatty: inT3)
     }
-    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5) {
+    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5, back: NSRunningApplication? = nil) {
         let cache = cache, boxes = strip?.boxes ?? [:]
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
             let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty, seconds) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty, seconds, back) }
         }
     }
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
-    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool, _ seconds: Double) {
+    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool, _ seconds: Double, _ back: NSRunningApplication?) {
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
         func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(shots.count) copied. Press ⌘V to paste.") }
+        var back = back
         func press() {
-            guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { return yours() }
+            // Another app took the front back? Once more, but only when it was Handful that brought T3 there
+            if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("T3 lost the front, once more"); return chat.raise(t) { $0 ? into() : yours("T3 did not stay in front. ") } }
+            guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing"), clipboard still ours \(loan.has(turn))"); return yours() }
             chat.paste(into: pid) { ok in
                 self.store.markUsed(shots, app: name)
-                guard ok else { return yours() }
+                guard ok else { self.chat.trace("not pasted: T3's Paste did not answer"); return yours() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }
-        if chatty, let pid { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } } else { press() }
+        func into() { if chatty, let pid { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } } else { press() } }
+        into()
     }
     func dropped(_ shots: [Shot]) { store.markUsed(shots, app: targetName); close() }
 

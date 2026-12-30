@@ -38,13 +38,14 @@ brew install --cask dylanmo/tap/handful
 | **Double-click** | adds that one at once, together with what you already picked |
 | **⌥⇧S** | adds the newest one without opening the strip. In another app: T3 Code comes to the front, with everything new in the chat |
 | **⌥X** | takes a screenshot and puts it straight in the chat you had open last, from any app. Drag an area, or press Space for a whole window |
+| **⌥⇧X** | takes a screenshot for another chat: it is copied, and T3 Code comes to the front with its search (⌘K) open. Choose a chat or start a new one, then press ⌘V |
 | **Space** | looks closer. Drag over the big picture to draw boxes with a number, so you can write "2 is too small" |
 
 - It also shows screenshots that you only copied, so three copies in a row are three pictures and not just the last one.
 - What you used already gets small and gives its letter away. New ones are always first in line.
 - The boxes go on a copy. Your screenshot itself does not change.
 - You can drag pictures from the strip to any folder or app. Outside T3 Code the strip is a loose card.
-- All three shortcuts with ⌥ can be changed: menu bar, Keyboard shortcuts.
+- All four shortcuts with ⌥ can be changed: menu bar, Keyboard shortcuts.
 
 ## The permission
 
@@ -60,7 +61,7 @@ Handful needs your OK to find the message box in T3 Code and to paste into it. I
 
 From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together, so there Handful can also paste into the app you are in. It only does that when you press one of its keys. Without the permission the strip still works: it copies, and you paste.
 
-For **⌥X** macOS asks one more OK, the first time you use it: Screen & System Audio Recording. Handful then starts the Mac's own screenshot tool, and only when you press that shortcut. You don't use ⌥X? Then you never need this OK.
+For **⌥X** and **⌥⇧X** macOS asks one more OK, the first time you use it: Screen & System Audio Recording. Handful then starts the Mac's own screenshot tool, and only when you press one of those two. You don't use them? Then you never need this OK.
 
 ## What it does with your pictures
 
