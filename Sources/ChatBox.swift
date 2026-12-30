@@ -3,7 +3,7 @@ import ApplicationServices
 
 /// Where T3's message box is on the screen, so the strip can grow out of it, and a way to put the cursor in it.
 /// T3 shares this only when asked (AXManualAccessibility). Handful reads places and kinds of things, never text.
-final class ChatBox {
+class ChatBox {
     struct Spot { let box: NSRect; fileprivate let text: AXUIElement }
     private let work = DispatchQueue(label: "handful.chatbox", qos: .userInitiated)
     private var last: Spot?     // only touched on `work`

@@ -16,6 +16,8 @@ enum SelfTest {
         func showKeys() { log.append("keys") }
         func menu(for s: Shot) -> NSMenu { NSMenu() }
     }
+    /// T3 without a message box, for example in its settings.
+    final class NoBox: ChatBox { override func focus(_ pid: pid_t, done: @escaping (Bool) -> Void) { done(false) }; override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { fatalError("pasted into nothing") } }
     static let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("handful-test-\(getpid())")
 
     static func picture(_ w: Int, _ h: Int, noise: Bool = false, hue: CGFloat = 0.5, text: String = "") -> Data {
@@ -102,6 +104,15 @@ enum SelfTest {
         let nine = file(tmp, "nine.png", picture(1650, 1650, noise: true), age: 0, from: now), m = try! nine.resourceValues(forKeys: [.fileSizeKey]).fileSize!
         let pile = Store.fitted(Array(repeating: Shot(url: nine, date: now, bytes: m, fromClipboard: false), count: 10), cache: cache)
         ok("ten of \(m / 1_048_576) MB fit in 80 MB", m <= Limits.image && m * 10 > Limits.message && pile.map { try! $0.resourceValues(forKeys: [.fileSizeKey]).fileSize! }.reduce(0, +) <= Limits.message)
+
+        // The whole way to T3, with a clipboard of its own and a T3 without a message box
+        let b2 = NSPasteboard(name: .init(suite + ".app")); b2.clearContents(); b2.setString("mine", forType: .string)
+        let cache2 = tmp.appendingPathComponent("cache2"), app = App(store: store, prefs: defs, board: b2, chat: NoBox(), cache: cache2); var said: [String] = []; app.onSay = { said.append($0) }
+        let heavy = Shot(url: big, date: now, bytes: n, fromClipboard: false), t0 = Date(); app.send([heavy], to: getpid(), "T3", chatty: true); let took = Date().timeIntervalSince(t0)
+        ok("a picture over 10 MB does not hold up the strip (\(Int(took * 1000)) ms)", took < 0.1 && said.isEmpty)
+        let wait = Date(); while said.isEmpty, Date().timeIntervalSince(wait) < 15 { spin(0.05) }
+        let on2 = b2.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        ok("no message box: it says so, and the picture stays copied", said == ["No message box here. 1 copied. Press ⌘V to paste."] && on2?.count == 1 && on2?[0].deletingLastPathComponent().lastPathComponent == "cache2" && store.usedIn(heavy) == nil); b2.releaseGlobally()
 
         let fresh = Store.tidyCopies(cache), later = Store.tidyCopies(cache, now: Date().addingTimeInterval(4000)); ok("the smaller copies do not stay behind", fresh == 0 && later > 0 && (try! fm.contentsOfDirectory(atPath: cache.path)).isEmpty && fm.fileExists(atPath: big.path))
 

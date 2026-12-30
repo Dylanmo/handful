@@ -52,10 +52,11 @@ final class Loan {
     private var old: [NSPasteboardItem] = [], mine = -1
     init(_ board: NSPasteboard = .general) { self.board = board }
     var running: Bool { board.changeCount == mine }
+    func has(_ turn: Int) -> Bool { running && turn == mine }
     /// Puts the files on the clipboard. The number that comes back belongs to this turn.
     func take(_ urls: [URL]) -> Int { if !running { old = Paster.snapshot(board) }; Paster.write(urls, to: board); mine = board.changeCount; return mine }
     /// Not when something new was copied meanwhile, or when a later turn is still busy.
-    func giveBack(_ turn: Int) -> Bool { guard running, turn == mine else { return false }; Paster.restore(old, to: board); old = []; mine = -1; return true }
+    func giveBack(_ turn: Int) -> Bool { guard has(turn) else { return false }; Paster.restore(old, to: board); old = []; mine = -1; return true }
     /// The files stay on the clipboard, for the user to paste.
     func leave(_ turn: Int? = nil) { if turn == nil || turn == mine { old = []; mine = -1 } }
 }
