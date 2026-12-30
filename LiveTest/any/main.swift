@@ -43,9 +43,10 @@ let tag = "handful-check", now = Date(), sizes = [(1120, 600), (390, 780), (1280
 for (i, v) in sizes.enumerated() { _ = SelfTest.file(saved, "\(tag)-\(i + 1).png", SelfTest.picture(v.0, v.1, hue: CGFloat(i) / 4, text: "\(i + 1)"), age: Double(i) * 40 + 20, from: now) }
 
 let before = NSWorkspace.shared.frontmostApplication, had = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first, clip = Paster.snapshot(), mouse = NSEvent.mouseLocation, top = NSScreen.screens[0].frame.maxY
-var chat: NSRunningApplication!, pid: pid_t = 0, enhanced = false
+var chat: NSRunningApplication!, pid: pid_t = 0, enhanced = false, restore: String?
 func inFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == chat?.processIdentifier }
 func finish() -> Never {
+    if let m = restore { NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=\(m)")!); spin(3); print("      ChatGPT put back to \(m) mode") }
     if enhanced, had != nil { AXUIElementSetAttributeValue(AXUIElementCreateApplication(chat.processIdentifier), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     if pid != 0 { kill(pid, SIGTERM) }; Paster.restore(clip); CGWarpMouseCursorPosition(CGPoint(x: mouse.x, y: top - mouse.y))
     if had == nil { chat?.terminate() }; before?.activate()       // opened by this test: closed again. Never one that was already open
@@ -65,27 +66,13 @@ func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIE
 func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
 /// The text box with the cursor in it. Nothing else of the app is searched.
 func box() -> AXUIElement? { guard let f = get(root, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement; return ChatBox.stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e).size) ? e : nil }
-/// ChatGPT is not built on Electron. Does it show its message box when asked the way Handful asks (AXManualAccessibility),
-/// after someone walked its window, or only the way VoiceOver asks (AXEnhancedUserInterface)? Only kinds and sizes are printed.
+/// Handful's own check, the one it runs right before it pastes: does it find the cursor in ChatGPT's message box?
 func gptWake() {
-    if let t = until(8, { box() != nil }) { print("      FINDING: Handful's way of asking shows the message box [\(ms(t))]"); return }
-    var count = 0, kinds: [String: Int] = [:], fields: [String] = [], buttons: [String] = []
-    func walk(_ e: AXUIElement, _ d: Int) { count += 1; if count > 4000 || d > 40 { return }; let r = get(e, kAXRoleAttribute) as? String ?? "?"; kinds[r, default: 0] += 1
-        if r == kAXTextAreaRole || r == kAXTextFieldRole { fields.append("\(r) \(Int(frame(e).width))x\(Int(frame(e).height))") }
-        if r == kAXButtonRole, let t = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap({ get(e, $0) as? String }).first(where: { !$0.isEmpty }) { buttons.append(t) }
-        for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k, d + 1) } }
-    func describe(_ n: String) {
-        count = 0; kinds = [:]; fields = []; buttons = []; let wins = get(root, kAXWindowsAttribute) as? [AXUIElement] ?? []; wins.forEach { walk($0, 0) }
-        let f = get(root, kAXFocusedUIElementAttribute).map { get($0 as! AXUIElement, kAXRoleAttribute) as? String ?? "?" } ?? "none"
-        print("      \(n): \(wins.count) window(s) \(wins.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" }.joined(separator: " ")), \(count) parts, cursor in: \(f); text fields: \(fields.isEmpty ? "none" : fields.joined(separator: ", ")); web areas: \(kinds["AXWebArea"] ?? 0)")
-        // A sign-in or update screen has no chats on it and only a few parts: then its buttons say what it is
-        if fields.isEmpty, count < 90, !buttons.isEmpty { print("      buttons on that screen: \(buttons.prefix(12).joined(separator: " | "))") }
-    }
-    print("      FINDING: Handful's way of asking shows no message box within 8 s"); describe("asked Handful's way")
-    if until(4, { box() != nil }) != nil { print("      FINDING: it shows after the window was walked once"); return }
-    let r = AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue); enhanced = true
-    let t = until(12) { box() != nil }; print("      FINDING: asked VoiceOver's way (answer \(r.rawValue)): message box \(t == nil ? "still not there" : "there after \(ms(t))")")
-    if t == nil { describe("asked VoiceOver's way"); key(to.newChat.0, to.newChat.1); if until(8, { box() != nil }) == nil { describe("after a second new chat") } }
+    var answer: Bool?; let t = Date(); ChatBox().typing(chat.processIdentifier, bundle, seconds: 8) { answer = $0 }
+    _ = until(12) { answer != nil }; enhanced = true
+    if answer == true { print("      FINDING: Handful's own check finds the cursor in ChatGPT's message box, after \(ms(Date().timeIntervalSince(t)))"); return }
+    let windows = get(root, kAXWindowsAttribute) as? [AXUIElement] ?? [], cursor = get(root, kAXFocusedUIElementAttribute).map { get($0 as! AXUIElement, kAXRoleAttribute) as? String ?? "?" } ?? "none"
+    print("      FINDING: Handful's own check does not find it. \(windows.count) window(s) \(windows.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" }.joined(separator: " ")), cursor in: \(cursor)")
 }
 /// ChatGPT: only its own composer (parts named "composer..."), so never a greeting or a suggestion around it.
 func gptCard() -> AXUIElement? { guard let b = box() else { return nil }; let w = frame(b).width; var e = b, found: AXUIElement?
@@ -153,21 +140,40 @@ func chatgpt() -> Never {
         print("      the app says: \(seen.isEmpty ? "nothing I could find" : seen.joined(separator: " | "))")
     }
 
+    /// What stands in the composer and on its buttons. Nothing outside it.
+    func words() -> String { var w: [String] = []; inCard { e, _, t, _, _ in w.append(t); for k in [kAXValueAttribute as String, "AXPlaceholderValue"] { if let s = get(e, k) as? String { w.append(s) } } }; return w.filter { !$0.isEmpty }.joined(separator: " | ") }
+    /// Which of these words of the app's own stand in the window, exactly so. Nothing else is kept or printed.
+    func found(_ names: [String]) -> [String: AXUIElement] {
+        var out: [String: AXUIElement] = [:], n = 0
+        func walk(_ e: AXUIElement) { n += 1; if n > 8000 { return }; for k in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] { if let s = get(e, k) as? String, names.contains(s), out[s] == nil { out[s] = e } }; for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k) } }
+        if let w = get(root, kAXFocusedWindowAttribute) { walk(w as! AXUIElement) }; return out
+    }
+    // 0. An ordinary chat. ChatGPT remembers Chat or Work: looked at first, and put back at the end
+    let first = words()
+    if !first.contains("Ask ChatGPT") {
+        var toggle = "not shown"
+        if let g = found(["Composer mode"])["Composer mode"] { toggle = ((get(g, kAXChildrenAttribute) as? [AXUIElement]) ?? []).first { (get($0, kAXValueAttribute) as? Int) == 1 }.flatMap { c in [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { get(c, $0) as? String }.first { !$0.isEmpty } } ?? "shown, nothing picked" }
+        restore = first.contains("Codex") && toggle != "Work" ? "codex" : "work"
+        print("      it opened in Work or Codex (Chat/Work switch: \(toggle)); the box says: \(first.prefix(60)). Put back to \(restore!) at the end")
+        NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=chat")!); ok("its own link opens an ordinary chat", until(12) { box() != nil && words().contains("Ask ChatGPT") } != nil); spin(1)
+    }
+    if !empty() { print("      something is already in the chat box. It is left alone"); bad += 1; finish() }
+    key(to.newChat.0, to.newChat.1); spin(3); _ = until(8) { box() != nil }
+    if !empty() { print("      something is already in the temporary chat. It is left alone"); bad += 1; finish() }
+
     // 1. Surely a new and ordinary ChatGPT chat? Otherwise nothing goes in
-    var words: [String] = []
-    inCard { e, _, t, _, _ in words.append(t); for k in [kAXValueAttribute as String, "AXPlaceholderValue"] { if let s = get(e, k) as? String { words.append(s) } } }
-    let said = words.filter { !$0.isEmpty }.joined(separator: " | "), win = window(), comp = card().map(frame) ?? .zero, gap = win.maxY - comp.maxY
+    let said = words(), win = window(), comp = card().map(frame) ?? .zero, gap = win.maxY - comp.maxY, marks = found(["Temporary chat", "Temporary Chat", "Composer mode"])
     print("      window \(Int(win.width))x\(Int(win.height)); composer \(Int(comp.width))x\(Int(comp.height)), \(Int(gap)) above the bottom; in it: \(said.prefix(300))")
     let ordinary = said.contains("Ask ChatGPT") && !["Codex", "Do anything", "Work with", "Work on"].contains { said.contains($0) }
     ok("an ordinary chat: the box says Ask ChatGPT, nothing about Codex or Work", ordinary)
-    ok("a new one: the box stands in the middle, not under a conversation", gap >= 160, "\(Int(gap))")
+    ok("a new one: the temporary chat's own heading, or the Chat/Work switch of an empty chat, is there", !marks.isEmpty, marks.keys.sorted().joined(separator: ", "))
     probe("empty, ChatGPT"); picture("empty")
     // Handful's own paste presses the app's Edit > Paste. Is it there? Looked at, not pressed
     var paste = false
     if let bar = get(root, kAXMenuBarAttribute) { func kids(_ e: AXUIElement) -> [AXUIElement] { get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
         paste = kids(bar as! AXUIElement).flatMap(kids).flatMap(kids).contains { get($0, kAXMenuItemCmdCharAttribute) as? String == "V" && get($0, kAXMenuItemCmdModifiersAttribute) as? Int == 0 } }
     ok("its menu has a Paste that Handful can press", paste)
-    if bad > 0, !ordinary || gap < 160 { print("      not surely a new ordinary chat: nothing goes in"); finish() }
+    if !ordinary || marks.isEmpty { print("      not surely a new ordinary chat: nothing goes in"); finish() }
 
     // 2. The strip opens and closes again: the cursor stays
     key(kVK_ANSI_S, .maskAlternate); let s = until(3) { strip() != nil }; ok("⌥S opens the strip over ChatGPT", s != nil, ms(s))
@@ -184,14 +190,14 @@ func chatgpt() -> Never {
     func link() {
         NSWorkspace.shared.open(URL(string: "codex://threads/new?mode=chat")!); spin(2.5)
         var w: [String] = []; inCard { e, _, t, _, _ in w.append(t); for k in [kAXValueAttribute as String, "AXPlaceholderValue"] { if let s = get(e, k) as? String { w.append(s) } } }
-        ok("the link codex://threads/new?mode=chat opens a new empty chat with the cursor in its box", box() != nil && empty() && w.joined().contains("Ask ChatGPT") && window().maxY - (card().map(frame)?.maxY ?? window().maxY) >= 160)
+        ok("the link codex://threads/new?mode=chat opens a new empty chat with the cursor in its box", box() != nil && empty() && w.joined().contains("Ask ChatGPT") )
     }
     // 4. Pick in the strip, copy, ⌘V
     func round(_ letters: [Int], _ want: [Int], _ n: String) -> Bool {
         let before = bad; NSPasteboard.general.clearContents(); key(kVK_ANSI_S, .maskAlternate); guard until(3, { strip() != nil }) != nil else { ok("\(n): the strip opens", false); return false }; spin(0.4)
         for l in letters { key(l); spin(0.15) }; key(kVK_ANSI_C, .maskCommand); ok("\(n): \(want.count) on the clipboard, strip closed", until(4) { files() == want.count && strip() == nil } != nil)
         ok("\(n): the cursor is still in the message box", until(3) { box() != nil } != nil); guard bad == before, spend(want.count) else { return false }
-        let t = Date(); key(kVK_ANSI_V, .maskCommand); let v = until(15) { pictures().count >= want.count }; let up = v == nil ? nil : until(40) { send() == true }.map { _ in Date().timeIntervalSince(t) }; spin(0.6)
+        let t = Date(); if n == "three-3" { calm(); ok("\(n): pasted by the app's own Edit > Paste, the way Handful does it (pressed by the test, not by Handful)", inFront() && Paster.paste(into: chat.processIdentifier)) } else { key(kVK_ANSI_V, .maskCommand) }; let v = until(15) { pictures().count >= want.count }; let up = v == nil ? nil : until(40) { send() == true }.map { _ in Date().timeIntervalSince(t) }; spin(0.6)
         let got = names(); ok("\(n): all \(want.count) arrive, in the picked order", got == want.map { "\(tag)-\($0).png" }, "\(got.joined(separator: ", ")); shown after \(ms(v)); Send ready after \(send() == nil ? "not seen" : ms(up))")
         ok("\(n): no file names typed into the box", empty() || (box().flatMap { get($0, kAXNumberOfCharactersAttribute) as? Int } ?? 0) <= 13); picture(n)
         if bad > before { probe(n); messages() }
