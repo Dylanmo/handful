@@ -98,6 +98,11 @@ if on(2) { let r = Rig("many", in: claude), one = SelfTest.picture(1200, 800, te
 if on(1) { for (c, most) in [(claude, 20), (gemini, 10)] { let r = Rig("over-\(c.name)", in: c); for i in 1...(most + 2) { r.shot("o\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
         r.copy((1...(most + 2)).map { "o\($0).png" }); ok("\(c.name): \(most + 2) copied, and it warns", r.files.count == most + 2 && r.said.first?.contains("only \(most)") == true, r.said.first ?? ""); r.end() } }
 
+// ChatGPT: ⌥⇧X opens a new chat by the app's own link
+if on(1) { let r = Rig("gpt-new", in: chatgpt); var went: [String] = []; r.app.link = { went.append($0.absoluteString); return true }; r.app.mayShoot = { true }
+    r.app.capture = { to, done in try! SelfTest.picture(300, 200, text: "n").write(to: to); done() }; r.app.shoot(choose: true); until(5) { !r.said.isEmpty }
+    ok("ChatGPT: ⌥⇧X copies, opens a new chat in Chat by the app's link, and says to press ⌘V", went == ["codex://threads/new?mode=chat"] && r.said == ["Copied. A new chat in ChatGPT: press ⌘V."] && r.files.count == 1, "\(went) \(r.said)"); r.end() }
+
 // ChatGPT: 20 pictures in one message (13 Feb 2026), 20 MB a picture, and two apps that are one to Handful
 if on(3) {
     let r = Rig("gpt-over", in: chatgpt); for i in 1...22 { r.shot("o\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
