@@ -4,12 +4,13 @@ import AppKit
 struct ChatApp: Equatable {
     let name, full: String, bundles: [String]
     let image, message: Int, files: Int?        // bytes per picture, bytes per message, pictures in one go
+    var cuts = false                            // very long pictures go in parts that can be read (Parts.swift)
     private static let mb = 1024 * 1024
 
     static let t3 = ChatApp(name: "T3", full: "T3 Code", bundles: [App.t3], image: Limits.image, message: Limits.message, files: 100)
     /// The other numbers are from the help pages, read on 30 Dec 2026. Where a page gives none for a whole message there is no limit here.
     static let all = [t3,
-        ChatApp(name: "Claude", full: "Claude", bundles: ["com.anthropic.claudefordesktop"], image: 30 * mb, message: .max, files: 20),       // 500 MB, but 30 for some company accounts
+        ChatApp(name: "Claude", full: "Claude", bundles: ["com.anthropic.claudefordesktop"], image: 30 * mb, message: .max, files: 20, cuts: true),       // 500 MB, but 30 for some company accounts
         ChatApp(name: "ChatGPT", full: "ChatGPT", bundles: ["com.openai.codex", "com.openai.chat"], image: 20 * mb, message: .max, files: nil),    // the new app and ChatGPT Classic
         ChatApp(name: "Gemini", full: "Gemini", bundles: ["com.google.GeminiMacOS"], image: 100 * mb, message: .max, files: 10)]
     static func of(_ bundle: String?) -> ChatApp? { bundle.flatMap { b in all.first { $0.bundles.contains(b) } } }
