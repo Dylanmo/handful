@@ -270,6 +270,14 @@ enum SelfTest {
         ok("without the OK: it copies, and no window about permissions", good.got.isEmpty && told == ["1 copied. Press ⌘V to paste it."] && onBoard() == [name(n2)] && away.guide == nil); told = []
         away.known = { _ in nil }; away.hasT3 = { false }; let n3 = st3.saveClipboard(png: picture(87, 60))!; away.addNewest(); settle(1)
         ok("never had T3: its name is not used", told == ["1 copied. Press ⌘V to paste it."] && onBoard() == [name(n3)]); told = []
+        // The chat you used last. Finder plays Claude here, and this test plays T3
+        away.hasT3 = { true }; away.t3App = { me }; away.running = { $0 == claude.bundles[0] ? other11 : nil }; away.lastChat = claude.bundles[0]; good.comes = true; good.raised = 0; good.searched = 0; good.got = []
+        st3.markUsed(st3.recent(), app: "T3"); let n4 = st3.saveClipboard(png: picture(86, 60))!; away.inFront = { me }; away.addNewest(); settle(1)
+        ok("from another app: to the chat you used last, also when T3 is open", away.destination()?.chat == claude && good.raised == 1 && good.got.isEmpty && told == ["1 copied. Press ⌘V to paste it."] && onBoard().last == name(n4)); told = []
+        picture9 = picture(100, 60); away.shoot(); settle(1); ok("⌥X goes there too", good.raised == 2 && told == ["1 copied. Press ⌘V to paste it."] && onBoard() == [name(st3.recent()[0].url)]); told = []
+        picture9 = picture(101, 60); away.shoot(choose: true); settle(1); ok("⌥⇧X there: you go to a chat yourself, no T3 search", good.raised == 3 && good.searched == 0 && told == ["Copied. Go to a chat, then press ⌘V."]); told = []
+        away.may = { _ in true }; away.inFront = { other11 }; picture9 = picture(102, 60); away.shoot(); settle(1); ok("with the OK for that app it goes in by itself", good.got == [[name(st3.recent()[0].url)]] && told.isEmpty && st3.usedIn(st3.recent()[0]) != nil); spin(1.7); good.got = []
+        away.lastChat = App.t3; away.inFront = { me }; ok("T3 used last: to T3", away.destination()?.chat == .t3); away.t3App = { nil }; ok("T3 closed meanwhile: to the chat app that is open", away.destination()?.chat == claude); away.running = { _ in nil }; ok("none open: nowhere, so it only copies", away.destination() == nil); told = []; away.may = { _ in false }
         ok("says it when Gemini may not take them all", gemini.note(10) == "" && gemini.note(11) == " Gemini may take only 10 at a time." && ChatApp.all[2].note(50) == ""); b3.releaseGlobally()
 
         // 3. Boxes with a number
