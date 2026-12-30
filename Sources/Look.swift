@@ -38,8 +38,10 @@ enum Look {
 enum Thumbs {
     private static let cache = NSCache<NSString, NSImage>(), sizes = NSCache<NSString, NSValue>()
     private static let work = DispatchQueue(label: "handful.thumbs", qos: .userInitiated, attributes: .concurrent)
+    /// A screenshot that you change in Markup keeps its name. So the moment it was last saved belongs to the key.
+    private static func key(_ url: URL, _ side: Int = 0) -> NSString { var s = stat(); stat(url.path, &s); return "\(url.path)#\(side)#\(s.st_mtimespec.tv_sec).\(s.st_mtimespec.tv_nsec)#\(s.st_size)" as NSString }
     static func load(_ url: URL, side: Int) -> NSImage? {
-        let key = "\(url.path)#\(side)" as NSString
+        let key = key(url, side)
         if let i = cache.object(forKey: key) { return i }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
@@ -48,19 +50,19 @@ enum Thumbs {
         return img
     }
     /// Only when it was loaded before. Then it is there from the first moment, without a grey flash.
-    static func ready(_ url: URL, side: Int) -> NSImage? { cache.object(forKey: "\(url.path)#\(side)" as NSString) }
+    static func ready(_ url: URL, side: Int) -> NSImage? { cache.object(forKey: key(url, side)) }
     static func fetch(_ url: URL, side: Int, done: @escaping (NSImage?) -> Void) {
         work.async { let i = load(url, side: side); DispatchQueue.main.async { done(i) } }
     }
     /// Size in pixels, from the first bytes of the file. Nil when iCloud still has to bring it to this Mac.
     static func pixels(_ url: URL) -> NSSize? {
-        if let v = sizes.object(forKey: url.path as NSString) { return v.sizeValue }
+        let key = key(url); if let v = sizes.object(forKey: key) { return v.sizeValue }
         let r = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
         if r?.isUbiquitousItem == true, r?.ubiquitousItemDownloadingStatus == .notDownloaded { return nil }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return nil }
         let turned = (p[kCGImagePropertyOrientation] as? Int ?? 1) > 4, s = turned ? NSSize(width: h, height: w) : NSSize(width: w, height: h)
-        sizes.setObject(NSValue(size: s), forKey: url.path as NSString)
+        sizes.setObject(NSValue(size: s), forKey: key)
         return s
     }
     /// So the strip opens at once.

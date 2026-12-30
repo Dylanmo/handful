@@ -216,9 +216,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], chatty: inT3, cache: cache) }
     /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit T3's limits.
     static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], chatty: Bool, cache: URL) -> [URL] {
-        let s = shots.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
+        let s = shots.filter { FileManager.default.fileExists(atPath: $0.url.path) }.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
         return chatty ? Store.fitted(s, cache: cache) : s.map(\.url)
     }
+    /// Thrown away while the strip was open.
+    static func lost(_ n: Int) -> String { n == 1 ? "That screenshot is gone" : "Those screenshots are gone" }
     func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
@@ -228,8 +230,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         work.async {
             let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
             DispatchQueue.main.async {
+                guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }      // your clipboard stays as it is
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
-                self.say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+                self.say("\(why)\(urls.count) copied. Press ⌘V to paste \(urls.count == 1 ? "it" : "them").")
             }
         }
     }
@@ -313,8 +316,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
     private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool, _ seconds: Double, _ back: NSRunningApplication?) {
+        guard !urls.isEmpty else { return say(Self.lost(shots.count)) }
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
-        func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(shots.count) copied. Press ⌘V to paste.") }
+        func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(urls.count) copied. Press ⌘V to paste.") }
         var back = back
         func press() {
             // Another app took the front back? Once more, but only when it was Handful that brought T3 there
