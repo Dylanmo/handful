@@ -66,7 +66,11 @@ func click(_ p: CGPoint, _ n: Int) { calm(); CGEvent(mouseEventSource: nil, mous
 
 // Handful's own windows, seen from outside. Counted from the top of the screen.
 sh("/usr/bin/open", ["-n", "-g", bundle, "--args", "--demo", tmp.path])
-var pid: pid_t = 0; _ = until(5) { pid = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(path: bundle)?.bundleIdentifier ?? "").first?.processIdentifier ?? 0; return pid != 0 }; spin(1)
+func copies() -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(path: bundle)?.bundleIdentifier ?? "") }
+func real(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
+var pid: pid_t = 0; _ = until(5) { pid = copies().first { $0.bundleURL.map(real) == real(URL(fileURLWithPath: bundle)) }?.processIdentifier ?? 0; return pid != 0 }; spin(1)
+// The installed Handful has the same id. On 31 Dec 2026 a test took the wrong one, and its own copy stayed open for two hours.
+if pid == 0 || until(5, { copies().count == 1 }) == nil { if pid != 0 { kill(pid, SIGTERM) }; print("a second Handful is open or the copy did not start, nothing tested"); exit(3) }
 func windows() -> [CGRect] { ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).filter { $0[kCGWindowOwnerPID as String] as? pid_t == pid && ($0[kCGWindowBounds as String] as? NSDictionary) != nil }.compactMap { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! NSDictionary) }.filter { $0.height > 60 } }
 func strip() -> CGRect? { windows().first { $0.height == Strip.height && $0.width >= 280 } }
 func peek() -> Bool { windows().contains { $0.height > 160 } }
