@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// Checks that need no permission, touch no real screenshot and never use the real clipboard: Handful --selftest
 enum SelfTest {
@@ -46,7 +47,7 @@ enum SelfTest {
     }
 
     static func run() -> Never {
-        _ = NSApplication.shared
+        _ = NSApplication.shared; setbuf(stdout, nil)      // so the last line is there when a check crashes
         var bad = 0
         func ok(_ n: String, _ c: Bool) { print((c ? "PASS " : "FAIL ") + n); if !c { bad += 1 } }
         let fm = FileManager.default, saved = tmp.appendingPathComponent("saved"); try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
@@ -302,7 +303,8 @@ enum SelfTest {
         func ev(_ c: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)! }
         ok("⌥S and ⌥⇧S read right", Combo.open.label == "⌥S" && Combo.newest.label == "⌥⇧S"); ok("a bare letter is refused, a function key is fine", Combo(ev(1, [])) == nil && Combo(ev(1, .shift)) == nil && Combo(ev(96, []))?.label == "F5")
         Shortcut.open.save(Combo(key: 5, mods: 256), defs); ok("a changed shortcut is remembered", Shortcut.open.combo(defs).label == "⌘G" && Shortcut.newest.combo(defs) == .newest); Shortcut.open.save(nil, defs); ok("and goes back to normal", Shortcut.open.combo(defs) == .open)
-        let hk = HotKeys(); ok("macOS accepts ⌥S, ⌥⇧S, ⌥X and ⌥⇧X", hk.set(1, .open) {} && hk.set(2, .newest) {} && hk.set(3, .shoot) {} && hk.set(4, .choose) {}); for i in 1...4 { hk.drop(UInt32(i)) }
+        // With Control and Command added: the real keys would be taken away for a moment from the Handful you are using
+        let hk = HotKeys(); ok("macOS accepts keys like ⌥S and ⌥⇧X", [Combo.open, .newest, .shoot, .choose].enumerated().allSatisfy { n, c in hk.set(UInt32(n + 1), Combo(key: c.key, mods: c.mods | controlKey | cmdKey)) {} }); for i in 1...4 { hk.drop(UInt32(i)) }
         var asked: [Combo?] = [], paused = false; let kw = KeysWindow(changed: { asked.append($1); return true }, pause: { paused = $0 })
         func button(_ v: NSView, _ t: Int) -> NSButton? { (v as? NSButton).flatMap { $0.tag == t ? $0 : nil } ?? v.subviews.lazy.compactMap { button($0, t) }.first }
         button(kw.contentView!, 1)?.performClick(nil); ok("recording lets go of the old keys first", paused); kw.take(ev(1, [])); ok("and waits for a good one", paused && asked.isEmpty); kw.take(ev(5, [.command, .option])); ok("then takes it", !paused && asked == [Combo(key: 5, mods: 256 | 2048)])
@@ -326,7 +328,7 @@ enum SelfTest {
 
     /// Draws the states with sample pictures to PNGs in a folder, without showing anything on screen.
     static func render(to path: String) -> Never {
-        _ = NSApplication.shared
+        _ = NSApplication.shared; setbuf(stdout, nil)      // so the last line is there when a check crashes
         let fm = FileManager.default; try! fm.createDirectory(at: tmp, withIntermediateDirectories: true); try! fm.createDirectory(atPath: path, withIntermediateDirectories: true)
         let now = Calendar.current.date(bySettingHour: 10, minute: 14, second: 0, of: Date())!
         let shots = [("a", 1.0, 1120, 600), ("b", 5, 390, 780), ("c", 5.5, 390, 780), ("d", 6, 390, 780), ("e", 50, 1600, 180), ("f", 90, 1280, 800), ("g", 100, 300, 1500), ("h", 800, 900, 900), ("i", 2000, 1400, 500), ("j", 3000, 800, 700)].enumerated().map { i, v -> Shot in

@@ -28,8 +28,12 @@ func micBusy() -> Bool {
     return ask(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, AudioObjectID(0), 0).contains { d in
         size(d) > 0 && (ask(d, kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, UInt32(0), 1).first ?? 0) != 0 }
 }
-if CommandLine.arguments.contains("--mic") { print(micBusy() ? "in use" : "free"); exit(micBusy() ? 1 : 0) }
-if micBusy() { print("a microphone is in use, nothing tested"); exit(3) }
+/// Is macOS asking something, like a permission? On 31 Dec 2026 the mouse of this test landed on such a question. The answer is the user's, so then no key and no click at all.
+func asking() -> Bool { ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).contains { ["UserNotificationCenter", "SecurityAgent", "universalAccessAuthWarn", "CoreServicesUIAgent", "coreautha", "LocalAuthenticationRemoteService"].contains($0[kCGWindowOwnerName as String] as? String ?? "") && (($0[kCGWindowBounds as String] as? NSDictionary)?["Height"] as? Double ?? 0) > 60 } }
+/// Why nothing may be touched now. Nil: go ahead.
+func hands() -> String? { micBusy() ? "a microphone is in use" : asking() ? "macOS asks something, only the user may answer" : nil }
+if CommandLine.arguments.contains("--mic") { let w = hands(); print(w ?? "free"); exit(w == nil ? 0 : 1) }
+if let w = hands() { print("\(w), nothing tested"); exit(3) }
 
 let out = CommandLine.arguments[1], bundle = CommandLine.arguments[2], fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("handful-live-\(getpid())"), saved = tmp.appendingPathComponent("saved")
 guard let t3 = NSWorkspace.shared.frontmostApplication, t3.bundleIdentifier == App.t3 else { print("T3 is not in front, nothing tested"); exit(3) }
@@ -50,7 +54,7 @@ func removers() -> [AXUIElement] {
     walk(w as! AXUIElement); return found
 }
 func tidyChat() { for _ in 0..<6 { let r = removers(); if r.isEmpty { return }; AXUIElementPerformAction(r[0], kAXPressAction as CFString); spin(0.35) } }
-func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; tidyChat(); finish() } }
+func calm() { if let w = hands() { print("\(w), stopped here"); bad += 1; tidyChat(); finish() } }
 func key(_ c: Int, _ f: CGEventFlags = []) { calm(); for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.setIntegerValueField(.eventSourceUserData, value: mark); e?.post(tap: .cghidEventTap) }; pressed += 1; keyAt = Date() }
 /// Every key of this test carries a mark, so the Mac can tell us whether it got through. A key that somebody else presses has no mark and is not looked at.
 let mark: Int64 = 0x48414E44; var pressed = 0, passed = 0, keyAt = Date()
