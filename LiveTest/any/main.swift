@@ -92,22 +92,30 @@ func claudeOnlyChat() {
     if u?.path != "/new" { print("      another part of the app, so nothing is tried"); finish() }
 }
 /// Like card(), but Claude's card grows with many pictures, and anything much wider than the box is not the card.
-func claudeCard() -> AXUIElement? { guard var e = box() else { return nil }; let w = frame(e).width; for _ in 0..<12 { guard let p = get(e, kAXParentAttribute) else { break }; let q = p as! AXUIElement, f = frame(q); if f.height > 520 || f.width > w + 90 { break }; e = q }; return e }
+/// The new chat's message box, also when the cursor left it. Removing a picture moves the cursor away, and then box() sees nothing: measured 31 Dec 2026.
+var lastBox: AXUIElement?
+func composer() -> AXUIElement? {
+    if let b = box() { lastBox = b; return b }
+    if let b = lastBox, get(b, kAXRoleAttribute) as? String == kAXTextAreaRole, frame(b).width >= 280 { return b }
+    for p in pages() where (get(p, "AXURL") as? URL)?.path == "/new" { if let b = every(p, [kAXTextAreaRole]).first(where: { frame($0).width >= 280 }) { lastBox = b; return b } }
+    return nil }
+func cursorBack() { guard box() == nil, let b = composer() else { return }; calm(); AXUIElementSetAttributeValue(b, kAXFocusedAttribute as CFString, kCFBooleanTrue); spin(0.5) }
+func claudeCard() -> AXUIElement? { guard var e = composer() else { return nil }; let w = frame(e).width; for _ in 0..<12 { guard let p = get(e, kAXParentAttribute) else { break }; let q = p as! AXUIElement, f = frame(q); if f.height > 520 || f.width > w + 90 { break }; e = q }; return e }
 func claudeWalk(_ see: (AXUIElement, String, String, [String], Int) -> Void) { guard let c = claudeCard() else { return }; var n = 0
     func walk(_ e: AXUIElement, _ d: Int) { n += 1; if n > 2500 { return }; let r = get(e, kAXRoleAttribute) as? String ?? "?", t = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap { get(e, $0) as? String }.first { !$0.isEmpty } ?? ""
-        see(e, r, t, get(e, "AXDOMClassList") as? [String] ?? [], d); if e != box() { for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k, d + 1) } } }
+        see(e, r, t, get(e, "AXDOMClassList") as? [String] ?? [], d); if e != composer() { for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k, d + 1) } } }
     walk(c, 0) }
 func chips() -> [(AXUIElement, String)] { var a: [(AXUIElement, String)] = []; claudeWalk { e, r, t, c, _ in if to.isPicture(r, t, c) { a.append((e, t)) } }; return a }
 /// What the card is made of. No text that is written on the screen, only names of buttons and pictures.
 func cprobe(_ n: String) { print("--- card, \(n)"); claudeWalk { e, r, t, c, d in print(String(repeating: "  ", count: min(d, 14)) + "\(r) \([kAXButtonRole, kAXImageRole, "AXGroup"].contains(r) ? String(t.prefix(50)) : t.isEmpty ? "" : "(\(t.count) characters)") .\(c.prefix(3).joined(separator: ".")) \(Int(frame(e).width))x\(Int(frame(e).height))") } }
 /// Pictures of the message box only: the text and what is attached, nothing around it.
-func cshot(_ n: String) { guard let b = box() else { return }; let f = chips().reduce(frame(b)) { $0.union(frame($1.0)) }.insetBy(dx: -28, dy: -28), p = Process(); p.launchPath = "/usr/sbin/screencapture"; p.arguments = ["-x", "-R", "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))", "\(out)/\(n).png"]; try? p.run(); p.waitUntilExit() }
+func cshot(_ n: String) { guard let b = composer() else { return }; let f = chips().reduce(frame(b)) { $0.union(frame($1.0)) }.insetBy(dx: -28, dy: -28), p = Process(); p.launchPath = "/usr/sbin/screencapture"; p.arguments = ["-x", "-R", "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))", "\(out)/\(n).png"]; try? p.run(); p.waitUntilExit() }
 /// Error words of the app, from the places it marks as an alert. Only short ones about files and pictures.
 func alerts() -> [String] { guard let w = page() else { return [] }; var found: [String] = [], n = 0
     func words(_ e: AXUIElement, _ d: Int) { for k in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] { if let s = get(e, k) as? String, s.count < 200, s.range(of: "(?i)file|image|picture|upload|large|size|pixel|maximum|limit|support|too |only", options: .regularExpression) != nil, !found.contains(s) { found.append(s) } }; if d < 6 { for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { words(c, d + 1) } } }
     func walk(_ e: AXUIElement) { n += 1; if n > 4000 { return }; let sub = get(e, kAXSubroleAttribute) as? String ?? ""; if sub.hasPrefix("AXApplicationAlert") || sub == "AXApplicationStatus" { words(e, 0); return }; for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(c) } }
     walk(w); return found }
-func ctidy() -> Bool { for _ in 0..<60 { guard let r = chips().first else { break }; AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(0.25) }; return until(3) { chips().isEmpty } != nil }
+func ctidy() -> Bool { for _ in 0..<60 { guard let r = chips().first else { break }; AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(0.25) }; defer { cursorBack() }; return composer() != nil && until(3) { chips().isEmpty } != nil }
 /// Somebody moved the mouse: they are back. Stop and give the screen back.
 func someone() { if CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) < 4 { print("the mouse moved, so somebody is back: stopped here"); bad += 1; finish() }; calm() }
 
@@ -128,19 +136,26 @@ func samples(_ n: Int) { for u in (try? fm.contentsOfDirectory(at: saved, includ
 
 // The text in the box. Only ever compared with what this test put there itself, never printed.
 let words = "handful check, made up words"
-func boxText() -> String { (box().flatMap { get($0, kAXValueAttribute) as? String } ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+func boxText() -> String { (composer().flatMap { get($0, kAXValueAttribute) as? String } ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 func onlyOurs() -> Bool { let t = boxText(); return !t.isEmpty && t.replacingOccurrences(of: words, with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 func wipe() { if onlyOurs() { key(kVK_ANSI_A, .maskCommand); spin(0.2); key(kVK_Delete); spin(0.6) } }
 /// What an earlier run of this test may have left behind, and nothing else: its own words, and pictures with its own name.
-func leftovers() { if box() == nil { return }; if onlyOurs() { print("      the made-up text of an earlier run is still in the box: taken out"); wipe() }
-    for _ in 0..<30 { guard let r = chips().first(where: { $0.1.contains(tag) }) else { break }; print("      a sample of an earlier run: taken out"); AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(0.4) } }
-func state() -> String { if box() == nil { return "no message box" }; let t = boxText(), n = chips().count; return (t.isEmpty ? "no text" : t == words ? "the made-up text" : "\(t.count) characters") + " and \(n) picture\(n == 1 ? "" : "s")" }
+func leftovers() { cursorBack(); if composer() == nil { return }; if onlyOurs() { print("      the made-up text of an earlier run is still in the box: taken out"); wipe() }
+    for _ in 0..<30 { guard let r = chips().first(where: { $0.1.contains(tag) }) else { break }; print("      a sample of an earlier run: taken out"); AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(0.4) }
+    cursorBack() }
+func state() -> String { if composer() == nil { return "no message box" }; let t = boxText(), n = chips().count; return (box() == nil ? "not the cursor, and " : "the cursor, and ") + (t.isEmpty ? "no text" : t == words ? "the made-up text" : "\(t.count) characters") + " and \(n) picture\(n == 1 ? "" : "s")" }
 func openLink(_ link: String) -> Double? { calm(); let t = Date(); NSWorkspace.shared.open(URL(string: link)!); spin(0.3); return until(12) { inFront() && box() != nil }.map { _ in Date().timeIntervalSince(t) } }
 
 /// What the app's own link to a new chat does, for ⌥⇧X.
 func link() {
+    // The cursor on something else than the box, which is where it is after removing a picture: does the link bring it back, and does ⌘V still land?
+    someone(); cursorBack(); if empty(), let n = put([kVK_ANSI_A]), n == 1 { _ = pasteAndCount(1); spin(2)
+        if let r = chips().first { AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(1) }
+        let away = box() == nil; _ = openLink(to.app.fresh!); spin(1); print("      after removing a picture the cursor is \(away ? "not " : "")in the box; after the link it is \(box() == nil ? "not " : "")in the box")
+        if box() == nil { Paster.write([saved.appendingPathComponent("\(tag)-1.png")]); let r = pasteAndCount(1, 8); print("      ⌘V with the cursor outside the box: \(r.got) picture in the box") }
+        _ = ctidy() }
     let fresh = to.app.fresh!
-    someone(); guard empty() else { return }
+    someone(); cursorBack(); guard empty() else { print("      link: the box is not empty (\(state())), not tried"); return }
     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(words, forType: .string); key(kVK_ANSI_V, .maskCommand); _ = until(3) { boxText() == words }
     guard boxText() == words else { ok("link: made-up text goes into the box", false, state()); return }
     var t = openLink(fresh); spin(1); print("      link, on a new chat with text in the box: cursor in the box after \(ms(t)); the box then has \(state())")
