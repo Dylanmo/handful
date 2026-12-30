@@ -17,5 +17,6 @@ if [[ "$1" == install ]]; then
   "$A/Contents/MacOS/Handful" --selftest > build/selftest.txt 2>/dev/null || { grep -v '^PASS' build/selftest.txt; echo "a check failed, nothing installed"; exit 1; }
   pkill -x Handful || true
   mkdir -p ~/Applications; rm -rf ~/Applications/Handful.app; cp -R "$A" ~/Applications/; open -g ~/Applications/Handful.app
+  rm -rf "$A"; echo "installed in ~/Applications"; exit      # one Handful in Spotlight, not two
 fi
 echo "built $A"
