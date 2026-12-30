@@ -279,7 +279,7 @@ enum SelfTest {
         var went = ""; away.link = { went = $0.absoluteString; return true }; picture9 = picture(103, 60); away.shoot(choose: true); settle(1); ok("or with Claude's own link in an empty chat", went.hasPrefix("claude://") && good.raised == 3 && told == ["Copied. A new chat in Claude: press ⌘V."] && onBoard() == [name(st3.recent()[0].url)]); told = []
         away.may = { _ in true }; away.inFront = { other11 }; picture9 = picture(102, 60); away.shoot(); settle(1); ok("with the OK for that app it goes in by itself", good.got == [[name(st3.recent()[0].url)]] && told.isEmpty && st3.usedIn(st3.recent()[0]) != nil); spin(1.7); good.got = []
         away.lastChat = App.t3; away.inFront = { me }; ok("T3 used last: to T3", away.destination()?.chat == .t3); away.t3App = { nil }; ok("T3 closed meanwhile: to the chat app that is open", away.destination()?.chat == claude); away.running = { _ in nil }; ok("none open: nowhere, so it only copies", away.destination() == nil); told = []; away.may = { _ in false }
-        ok("says it when Gemini may not take them all", gemini.note(10) == "" && gemini.note(11) == " Gemini may take only 10 at a time." && ChatApp.all[2].note(50) == ""); b3.releaseGlobally()
+        ok("says it when Gemini may not take them all", gemini.note(10) == "" && gemini.note(11) == " Gemini may take only 10 at a time." && ChatApp.all[2].note(20) == "" && ChatApp.all[2].note(21) == " ChatGPT may take only 20 at a time."); b3.releaseGlobally()
 
         // 3. Boxes with a number
         let area = NSRect(x: 10, y: 10, width: 400, height: 200)

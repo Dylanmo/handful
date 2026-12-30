@@ -35,8 +35,24 @@ class ChatBox {
         return stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e)?.size ?? .zero) ? e : nil
     }
 
+    /// T3 and Claude are built on Electron and share their layout when asked with AXManualAccessibility. ChatGPT is built on OpenAI's own Chromium, which
+    /// does not know that word: it wants to be asked the way VoiceOver asks (measured 31 Dec 2026). It answers "not implemented" and shares it anyway.
+    static func asks(_ bundle: String) -> [String] { bundle == "com.openai.codex" ? ["AXManualAccessibility", "AXEnhancedUserInterface"] : ["AXManualAccessibility"] }
+    private static let loud = "AXEnhancedUserInterface"
+    /// The second way tells the app that VoiceOver is on. It costs the app work, and window managers move its window oddly meanwhile. So only around a paste, and off again after that, unless it was on already: then somebody really uses VoiceOver.
+    private var lent: [pid_t: Int] = [:]        // only touched on `work`
+    private func ask(_ pid: pid_t, _ bundle: String) {
+        let a = Self.root(pid)
+        for k in Self.asks(bundle) {
+            if k == Self.loud { if lent[pid] == nil, Self.get(a, k) as? Bool == true { continue }; let n = (lent[pid] ?? 0) + 1; lent[pid] = n
+                work.asyncAfter(deadline: .now() + Self.lending) { if self.lent[pid] == n { self.lent[pid] = nil; AXUIElementSetAttributeValue(a, k as CFString, kCFBooleanFalse) } } }
+            AXUIElementSetAttributeValue(a, k as CFString, kCFBooleanTrue)
+        }
+    }
+    static var lending = 30.0
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
-    func wake(_ pid: pid_t, _ bundle: String = App.t3) { guard Access.may(bundle) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
+    /// With `soon` a paste is coming: the strip is open. Then also apps that have to be asked the loud way.
+    func wake(_ pid: pid_t, _ bundle: String = App.t3, soon: Bool = false) { guard Access.may(bundle), soon || !Self.asks(bundle).contains(Self.loud) else { return }; work.async { self.ask(pid, bundle) } }
 
     private func look(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
         let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
@@ -72,8 +88,9 @@ class ChatBox {
         guard Access.may(bundle) else { return done(false) }
         let n = stop()
         work.async {
-            let a = Self.root(pid), end = Date().addingTimeInterval(seconds); var ok = false
-            AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            let slow = Self.asks(bundle).count > 1      // ChatGPT needed just over two seconds the first time
+            let a = Self.root(pid), end = Date().addingTimeInterval(slow ? max(seconds, 5) : seconds); var ok = false
+            self.ask(pid, bundle)
             repeat { ok = Self.cursor(a) != nil; if !ok { usleep(80_000) } } while !ok && Date() < end && self.on(n)
             DispatchQueue.main.async { done(ok) }
         }

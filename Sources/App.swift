@@ -161,6 +161,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if let b = known { p.setFrame(Self.dock(b), display: false) } else { placeLoose(win) }
         appear(s, docked: known != nil)
         p.makeKeyAndOrderFront(nil); p.makeFirstResponder(s)
+        if !inT3, let a = target, let b = a.bundleIdentifier, self.known(a) != nil { chat.wake(a.processIdentifier, b, soon: true) }
         guard inT3, let pid = target?.processIdentifier else { return }
         // The first time T3 needs about two seconds to share its layout. After that a second without a message box means there is none.
         chat.find(pid, seconds: met == pid ? 1 : 4) { [weak self] spot in

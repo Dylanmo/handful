@@ -12,7 +12,7 @@ struct ChatApp: Equatable {
     /// The other numbers are from the help pages, read on 30 Dec 2026. Where a page gives none for a whole message there is no limit here.
     static let all = [t3,
         ChatApp(name: "Claude", full: "Claude", bundles: ["com.anthropic.claudefordesktop"], image: 10 * mb, message: .max, files: 20, cuts: true, fresh: "claude://claude.ai/new?surface=chat"),       // one help page says 30 MB or 500 MB, another 10: the careful one
-        ChatApp(name: "ChatGPT", full: "ChatGPT", bundles: ["com.openai.codex", "com.openai.chat"], image: 20 * mb, message: .max, files: nil),    // the new app and ChatGPT Classic
+        ChatApp(name: "ChatGPT", full: "ChatGPT", bundles: ["com.openai.codex", "com.openai.chat"], image: 20 * mb, message: .max, files: 20),     // the new app and ChatGPT Classic. 20 in one message since 13 Feb 2026, a plan may allow fewer
         ChatApp(name: "Gemini", full: "Gemini", bundles: ["com.google.GeminiMacOS"], image: 100 * mb, message: .max, files: 10)]
     static func of(_ bundle: String?) -> ChatApp? { bundle.flatMap { b in all.first { $0.bundles.contains(b) } } }
 
