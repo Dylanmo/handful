@@ -60,7 +60,7 @@ func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANS
 
 // MARK: Claude desktop app. Only its normal chat: a new one is opened with the app's own link, never ⌘N, which can also start a Code or Cowork session.
 
-func claudeNewChat() { calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/new?surface=chat&source=desktop_action")!); spin(1.5) }
+func claudeNewChat() { calm(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!); spin(1.5) }      // the same link Handful itself uses
 /// The page around the message box. Its address says which part of the app this is. Only the start of a path is ever printed.
 func page() -> AXUIElement? { guard var e = box() else { return nil }; for _ in 0..<60 { if get(e, kAXRoleAttribute) as? String == "AXWebArea" { return e }; guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement }; return nil }
 func claudeOnlyChat() {
@@ -103,8 +103,49 @@ func order() -> String { let names = chips().compactMap { c -> Int? in c.1.range
 /// n samples, the oldest is number 1 and is picked first by ⌘A.
 func samples(_ n: Int) { for u in (try? fm.contentsOfDirectory(at: saved, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }; for k in 1...n { _ = SelfTest.file(saved, String(format: "\(tag)-%02d.png", k), SelfTest.picture(640 + k, 420, hue: CGFloat(k % 10) / 10, text: "\(k)"), age: Double(n - k) * 3 + 8, from: Date()) } }
 
+// The text in the box. Only ever compared with what this test put there itself, never printed.
+let words = "handful check, made up words"
+func boxText() -> String { (box().flatMap { get($0, kAXValueAttribute) as? String } ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+func onlyOurs() -> Bool { let t = boxText(); return !t.isEmpty && t.replacingOccurrences(of: words, with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+func wipe() { if onlyOurs() { key(kVK_ANSI_A, .maskCommand); spin(0.2); key(kVK_Delete); spin(0.6) } }
+func state() -> String { if box() == nil { return "no message box" }; let t = boxText(), n = chips().count; return (t.isEmpty ? "no text" : t == words ? "the made-up text" : "\(t.count) characters") + " and \(n) picture\(n == 1 ? "" : "s")" }
+func openLink(_ link: String) -> Double? { calm(); let t = Date(); NSWorkspace.shared.open(URL(string: link)!); spin(0.3); return until(12) { inFront() && box() != nil }.map { _ in Date().timeIntervalSince(t) } }
+
+/// What the app's own link to a new chat does, for ⌥⇧X.
+func link() {
+    let fresh = to.app.fresh!
+    someone(); guard empty() else { return }
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(words, forType: .string); key(kVK_ANSI_V, .maskCommand); _ = until(3) { boxText() == words }
+    guard boxText() == words else { ok("link: made-up text goes into the box", false, state()); return }
+    var t = openLink(fresh); spin(1); print("      link, on a new chat with text in the box: cursor in the box after \(ms(t)); the box then has \(state())")
+    if boxText() != words { wipe(); NSPasteboard.general.clearContents(); NSPasteboard.general.setString(words, forType: .string); key(kVK_ANSI_V, .maskCommand); spin(1) }
+
+    // Away to another page and back with the link: is the half-typed text still there?
+    calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/settings")!); spin(3); print("      link to the settings page: \(box() == nil ? "left the chat" : "a message box still has the cursor")")
+    t = openLink(fresh); spin(1.5); ok("link: from another page it opens a new chat with the cursor in the box", t != nil && page().flatMap { get($0, "AXURL") as? URL }?.path == "/new", ms(t)); print("      back from the other page the box has \(state())")
+    wipe(); ok("link: the made-up text is taken out again", boxText().isEmpty, state()); if !empty() { return }
+
+    // A picture that was not sent yet, then the link again: the second ⌥⇧X in a row
+    someone(); guard let n = put([kVK_ANSI_A]), n == 1 else { return }; _ = pasteAndCount(1); spin(2)
+    t = openLink(fresh); spin(1.5); print("      link, with 1 picture not sent yet: cursor after \(ms(t)); the box then has \(state())"); _ = ctidy()
+    calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/settings")!); spin(3); _ = openLink(fresh); spin(2); print("      and after another page and back: \(state())"); if !ctidy() { return }
+
+    // From another app, which is where ⌥⇧X is pressed
+    if let other = before, other.bundleIdentifier != bundle { someone(); other.activate(); _ = until(5) { !inFront() }; spin(1)
+        t = openLink(fresh); spin(1); ok("link: from another app Claude comes to the front with the cursor in an empty box", t != nil && inFront() && boxText().isEmpty, "\(ms(t)), \(state())") }
+}
+
+/// Claude closed, then the link. Only when this test opened Claude itself.
+func cold() {
+    guard had == nil, chips().isEmpty else { return }
+    someone(); let old = chat.processIdentifier; chat.terminate(); guard until(20, { chat.isTerminated }) != nil else { print("      Claude did not quit, so the cold start is not tried"); return }; spin(2)
+    let t = Date(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!)
+    let up = until(45) { if let a = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first(where: { !$0.isTerminated && $0.processIdentifier != old }) { if a.processIdentifier != chat.processIdentifier { chat = a; root = AXUIElementCreateApplication(a.processIdentifier); AXUIElementSetMessagingTimeout(root, 2) }; AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) }; return chat.processIdentifier != old && inFront() && box() != nil }
+    let s = Date().timeIntervalSince(t); spin(3); print("      link with Claude closed: \(up == nil ? "no message box with the cursor within 45 s" : "cursor in the box after \(ms(s))"); after 3 s more the box has \(state()), \(box() == nil ? "no cursor" : "cursor still there")")
+}
+
 func claude() {
-    lastWords = { if pid != 0, inFront(), !chips().isEmpty, !ctidy() { print("      NOTE: made-up samples are still in the draft of a new chat") } }
+    lastWords = { if pid != 0, inFront() { wipe() }; if pid != 0, inFront(), !chips().isEmpty, !ctidy() { print("      NOTE: made-up samples are still in the draft of a new chat") } }
     if steps.contains("probe") { cprobe("empty") }
     let start = chips().count; if start > 0 { print("      there is already a remove button in an empty card: \(chips().map(\.1)). Nothing tried"); bad += 1; finish() }
 
@@ -117,6 +158,7 @@ func claude() {
     cshot("one")
     if !ctidy() || one.got == 0 { print("      the remove button is not known yet. Stopped here, so nothing piles up"); bad += 1; return }
     ok("taken out again", empty()); if !empty() { return }
+    link(); someone(); if !empty() { claudeNewChat() }; guard empty() else { print("      the box is not empty, stopped"); bad += 1; return }
 
     // Question 2: three, ten, twenty, one more than the limit
     for n in [3, 10, 20, 21] {
@@ -132,7 +174,7 @@ func claude() {
         guard let img = NSBitmapImageRep(data: data)?.cgImage, let d = CGImageDestinationCreateWithURL(u as CFURL, t.identifier as CFString, 1, nil) else { return nil }; CGImageDestinationAddImage(d, img, nil); return CGImageDestinationFinalize(d) ? u : nil }
     let cases: [(String, () -> URL?)] = [("plain.png", { write("plain.png", nil, plain) }), ("plain.jpg", { write("plain.jpg", .jpeg, plain) }), ("plain.heic", { write("plain.heic", .heic, plain) }),
         ("tall.png", { write("tall.png", nil, SelfTest.picture(900, 30000, text: "t")) }), ("wide.png", { write("wide.png", nil, SelfTest.picture(12000, 700, text: "w")) }),
-        ("11mb.png", { write("11mb.png", nil, SelfTest.picture(2400, 1800, noise: true)) }), ("33mb.png", { write("33mb.png", nil, SelfTest.picture(3800, 3000, noise: true)) })]
+        ("12mb.png", { write("12mb.png", nil, SelfTest.picture(2364, 1773, noise: true)) }), ("33mb.png", { write("33mb.png", nil, SelfTest.picture(3800, 3000, noise: true)) })]
     for (n, make) in cases {
         someone(); guard let u = make() else { print("      \(n): this Mac cannot write it"); continue }
         let px = Thumbs.pixels(u) ?? .zero, mb = Double((try? fm.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0) / 1_048_576
@@ -175,12 +217,13 @@ func claude() {
         ok("⌥S twice, \(n): Claude's quick box stays away", windows() <= before, "\(before) to \(windows()) windows"); if windows() > before { shut() }; if strip() != nil { key(kVK_ANSI_S, .maskAlternate); spin(0.5) }
     }
     ok("Claude is still on the new chat, and empty", box() != nil && chips().isEmpty)
+    cold()
 }
 
 // 0. The app, in front
 let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)!, configuration: c) { _, _ in }
 let up = until(25) { chat = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first; return chat != nil && inFront() }; ok("\(to.app.name) comes to the front", up != nil, ms(up)); if up == nil { finish() }
-let root = AXUIElementCreateApplication(chat.processIdentifier); AXUIElementSetMessagingTimeout(root, 2); AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+var root = AXUIElementCreateApplication(chat.processIdentifier); AXUIElementSetMessagingTimeout(root, 2); AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
 func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
 func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
 /// The text box with the cursor in it. Nothing else of the app is searched.
