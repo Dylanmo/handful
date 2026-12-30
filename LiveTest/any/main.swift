@@ -68,11 +68,14 @@ func pages() -> [AXUIElement] { ((get(root, kAXWindowsAttribute) as? [AXUIElemen
 func address(_ e: AXUIElement) -> String { guard let u = get(e, "AXURL") as? URL else { return "no address" }; return "\(u.scheme ?? "")://\(u.host ?? "")/\(u.pathComponents.dropFirst().first ?? "")" }
 /// Wait until the app has loaded its page before the link is sent: a link to an app that is still starting can get lost.
 func claudeNewChat() {
-    calm(); let t = until(30) { pages().contains { (get($0, "AXURL") as? URL)?.host == "claude.ai" } }; print("      the app's page is there after \(ms(t))"); spin(1.5)
+    calm(); var answer = AXError.success      // asked again and again: an app that is still starting does not hear it
+    let t = until(30) { answer = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue); spin(0.4); return pages().contains { (get($0, "AXURL") as? URL)?.host == "claude.ai" } }
+    print("      the app's page is there after \(ms(t)); asking it to share its layout answered \(answer.rawValue)"); spin(1.5)
     calm(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!); spin(1.5)      // the same link Handful itself uses
 }
 /// No message box with the cursor: say what is there. A box without the cursor gets it, the way Handful does it in T3.
 func claudeFocus() -> Bool {
+    for w in (get(root, kAXWindowsAttribute) as? [AXUIElement]) ?? [] { var kinds: [String: Int] = [:]; for r in [kAXGroupRole, "AXScrollArea", "AXWebArea", kAXButtonRole, "AXUnknown", kAXToolbarRole] { kinds[r] = every(w, [r]).count }; print("      a window \(Int(frame(w).width))x\(Int(frame(w).height)) holds \(kinds.filter { $0.value > 0 })") }
     let ps = pages(); print("      windows: \(((get(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []).count), pages: \(ps.map(address))")
     let cur = get(root, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }; print("      the cursor is in: \(cur.flatMap { get($0, kAXRoleAttribute) as? String } ?? "nothing") \(cur.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" } ?? "")")
     for p in ps { let boxes = every(p, [kAXTextAreaRole, kAXTextFieldRole]); print("      \(address(p)): text boxes \(boxes.map { "\(get($0, kAXRoleAttribute) as? String ?? "?") \(Int(frame($0).width))x\(Int(frame($0).height))" })")
