@@ -20,8 +20,8 @@ case "samples":
     try! SelfTest.picture(6500, 5500, noise: true).write(to: d.appendingPathComponent("over100mb.png"))
 case "copy":
     let shots = args.dropFirst(2).map { p -> Shot in let u = URL(fileURLWithPath: p); return Shot(url: u, date: Date(), bytes: (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0, fromClipboard: false) }
-    // nil: a browser is not one of the chat apps Handful knows
-    let urls = App.files(Array(shots), [:], for: nil, cache: FileManager.default.temporaryDirectory.appendingPathComponent("handful-web-cache"))
+    // As in the app: a browser is not one of the chat apps Handful knows
+    let urls = App.files(Array(shots), [:], for: Browser.files, cache: FileManager.default.temporaryDirectory.appendingPathComponent("handful-web-cache"))
     Paster.write(urls, to: NSPasteboard(name: .init(args[1]))); print(urls.map(\.lastPathComponent).joined(separator: " "))
 case "text": let b = NSPasteboard(name: .init(args[1])); b.clearContents(); b.setString(args[2], forType: .string)
 case "end": NSPasteboard(name: .init(args[1])).releaseGlobally()
