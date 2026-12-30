@@ -2,69 +2,99 @@
 
 # Handful
 
-Your recent screenshots, right on top of the message box in [T3 Code](https://github.com/pingdotgg/t3code). Pick a few, press Return, and they are in the chat.
+A free Mac app that puts your recent screenshots right on top of the message box in [T3 Code](https://github.com/pingdotgg/t3code). Pick a few, press Return, and they are in the chat.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/strip-dark.png"><img src="docs/strip-light.png" alt="The strip with nine recent screenshots, three of them picked"></picture>
+**Unofficial.** Made by one T3 Code user, not by T3 Tools.
 
-- **⌥S** opens the strip, also when T3 is full screen.
-- **A S D F ...** picks, **Return** adds. **Double-click** adds one at once.
-- **⌥⇧S** adds the newest screenshot without opening anything.
-- Screenshots that only went to the clipboard are kept for 2 days, so the second one no longer replaces the first.
-- Drag them to any folder or app. In other apps the strip is a loose card.
+![You press Option S, pick three screenshots with the letters A, D and F, press Return, and all three are in the chat](docs/handful.gif)
 
-You can change both shortcuts: menu bar, Keyboard shortcuts.
+<sub>The strip is the real one. The screenshots and the chat window around it are drawn for this picture.</sub>
 
-![The strip on the message box in T3 Code](docs/in-t3.png)
+## Get it
 
-## Install
+**[Download Handful.dmg](https://github.com/dylanmo/handful/releases/latest/download/Handful.dmg)** (free, about 1 MB, macOS 15.4 or later)
 
-You build it on your own Mac. That takes about a minute.
+1. Open the file and drag Handful to Applications.
+2. Open Handful. Its icon shows up in the menu bar, there is no window.
+3. Give it the permission it asks for, see [below](#the-permission). That takes about a minute, once.
+4. Go to T3 Code and press **⌥S** (Option and S).
+
+Or with Homebrew, which also gets you new versions with `brew upgrade`:
 
 ```sh
-xcode-select --install      # only if you don't have Apple's command line tools yet
-git clone https://github.com/dylanmo/handful.git
-cd handful
-./build.sh install
+brew install --cask dylanmo/tap/handful
 ```
 
-Handful is now in the Applications folder of your own account, and its icon is in the menu bar.
+## Use it
 
-There is no ready-made download: macOS blocks apps that Apple has not checked, and this one has not been through that.
+| Keys | What happens |
+|---|---|
+| **⌥S** | opens the strip, and closes it again |
+| **A S D F ...** | picks a screenshot, in the order you press |
+| **Return** | adds what you picked to the chat. Nothing picked? Then the newest |
+| **Double-click** | adds that one at once |
+| **⌥⇧S** | adds the newest one without opening the strip |
+| **Space** | looks closer |
+
+- It also shows screenshots that you only copied, so three copies in a row are three pictures and not just the last one.
+- You can drag pictures from the strip to any folder or app. Outside T3 Code the strip is a loose card.
+- Both shortcuts can be changed: menu bar, Keyboard shortcuts.
 
 ## The permission
 
-Handful needs your OK to find T3's message box and to paste into it. Choose "Let Handful add to T3..." in its menu. It shows the steps for your version of macOS:
+Handful needs your OK to find the message box in T3 Code and to paste into it. It shows the steps for your version of macOS. You can find them again in its menu, "Let Handful add to T3...".
 
-| macOS | Page in Privacy & Security |
+| macOS | Page in System Settings, Privacy & Security |
 |---|---|
 | 15.4 to 26 | Accessibility |
 | 27.0 to 27.2 | Device Control and Data Access |
 | 27.3 and later | System & App Protection Override: +, Handful, Choose Apps, T3 Code, Always |
 
-Without it the strip still works: it copies, and you paste.
+From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Without the permission the strip still works: it copies, and you paste.
 
-If you build again, macOS may ask for the permission again. To avoid that, make a file `local.env` with your own certificate: `SIGN="Apple Development: ..."`.
+## What it does with your pictures
 
-## Privacy
+- Nothing leaves your Mac. There is no network code in it, so it also can't tell you about a new version.
+- It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots.
+- It keeps pictures that you copy, never text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
+- In T3 Code it looks where the message box is, not at what you write.
+- It starts with your Mac, so it doesn't miss a screenshot. Switch that off in its menu: Open at login.
 
-- Nothing leaves your Mac. There is no network code in it.
-- Your screenshot folder is only read. On the Desktop it looks at real screenshots only.
-- It keeps pictures from the clipboard, never text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
-- In T3 it reads where the message box is, not what you write.
+You don't have to believe me: the [code](Sources) is short.
 
 ## Good to know
 
-- Made for one person's annoyance and tested on one Mac: Apple silicon, macOS 27.3, T3 Code 0.1.18. It should work from macOS 15.4, but that is not tested.
-- Handful is not made by or connected to T3.
-- Do you dictate? Some dictation apps use Esc to throw a recording away. Close the strip with ⌥S or ⌘W then.
-- Built with Claude.
+- **Tested on one Mac:** Apple silicon, macOS 27.3, T3 Code 0.1.18. It is built for macOS 15.4 and later, and for Intel, but nobody has tried that yet. [Tell me](https://github.com/dylanmo/handful/issues) if it works for you.
+- **T3 Code changes fast.** If an update hides the message box from Handful, the strip becomes a loose card. It then copies your pictures and you press ⌘V, until there is a new version.
+- **Do you dictate?** Some dictation apps use Esc to throw a recording away. Close the strip with ⌥S or ⌘W then.
+- The code was written by Claude, with me saying what I wanted.
 
-## Checks
+## Something wrong?
 
-`./build.sh && build/Handful.app/Contents/MacOS/Handful --selftest` needs no permission and does not touch your screenshots or clipboard.
-
-`./livetest.sh <folder>` tests the installed app on the real T3. It takes over mouse, keyboard and clipboard for half a minute. With `APP=<path>` in front it tests another copy, for example a new build before you install it. `./build.sh install` runs the self-test first and installs nothing when a check fails.
+[Open an issue](https://github.com/dylanmo/handful/issues/new/choose). It asks for a few lines that Handful writes itself, with only versions and permissions in it. I do this next to my work, so an answer can take a week. Want it to do something else? You are free to copy it and change it.
 
 ## Remove it
 
-Quit it from the menu bar, then delete `Handful.app` from `~/Applications` and the folder `~/Library/Application Support/Handful`.
+Quit it from the menu bar. Then delete Handful from Applications and the folder `~/Library/Application Support/Handful`. With Homebrew: `brew uninstall --zap handful`.
+
+<details>
+<summary>Build it yourself</summary>
+
+It takes about a minute and needs Apple's command line tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/dylanmo/handful.git
+cd handful
+./build.sh install
+```
+
+This puts Handful in the Applications folder of your own account and starts it. If you build again, macOS may ask for the permission again. To avoid that, make a file `local.env` with your own certificate: `SIGN="Apple Development: ..."`.
+
+- `./build.sh && build/Handful.app/Contents/MacOS/Handful --selftest` runs the checks. It needs no permission and does not touch your screenshots or clipboard. `./build.sh install` does this first and installs nothing when a check fails.
+- `./livetest.sh <folder>` tests the installed app on the real T3 Code. It takes over mouse, keyboard and clipboard for half a minute. With `APP=<path>` in front it tests another copy.
+- `./release.sh --trial` makes the download, without the check by Apple.
+- `./Demo/make.sh` draws the pictures on this page.
+
+</details>
+
+[MIT licence](LICENSE). T3 Code is a name of T3 Tools, Inc. This project has no connection with them.

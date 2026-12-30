@@ -1,4 +1,5 @@
 build/
 build.log
+dist/
 local.env
 .DS_Store

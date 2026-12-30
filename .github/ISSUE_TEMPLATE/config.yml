@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A problem with T3 Code itself
+    url: https://github.com/pingdotgg/t3code/issues
+    about: Handful is not made by T3 Tools. Please report problems with T3 Code there.

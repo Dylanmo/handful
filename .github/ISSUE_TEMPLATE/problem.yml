@@ -1,0 +1,32 @@
+name: Something is wrong
+description: The strip does not open, sits in the wrong place, or adds nothing
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: Please no real screenshots with private things in them. This page is public.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: The lines from Handful
+      description: |
+        Paste this in Terminal and copy the answer. It has only versions and permissions in it.
+        `open -n -g -a Handful --args --status /tmp/handful.txt; sleep 2; cat /tmp/handful.txt`
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: since
+    attributes:
+      label: Did it work before?
+      options:
+        - It never worked
+        - It stopped after an update of T3 Code
+        - It stopped after an update of macOS
+        - It stopped after an update of Handful
+        - I don't know
+    validations:
+      required: true
