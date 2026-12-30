@@ -290,6 +290,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private func offer(_ s: Shot) {
         guard let to = destination() else { copy([s], hasT3() ? "T3 is not open. " : ""); return }
         ready([s], for: to.chat) { _ in
+            if let l = to.chat.fresh.flatMap(URL.init(string:)), self.link(l) { return self.say("Copied. A new chat in \(to.chat.name): press ⌘V.") }
             self.chat.raise(to.app) { ok in
                 guard ok else { return self.say("\(to.chat.name) did not come to the front. 1 copied. Press ⌘V to paste it.") }
                 guard to.chat == .t3 else { return self.say("Copied. Go to a chat, then press ⌘V.") }
@@ -309,6 +310,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         }
     }
 
+    var link: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var hasT3: () -> Bool = { ChatApp.t3.here() != nil }
     /// Into the chat you used last, wherever you are now. Without the OK for that app it still comes to the front, and you press ⌘V.
     private func bring(_ shots: [Shot]) {
