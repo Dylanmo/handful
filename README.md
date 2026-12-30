@@ -59,7 +59,7 @@ Handful needs your OK to find the message box in T3 Code and to paste into it. I
 
 <img src="docs/permission.png" width="454" alt="The window with the three steps for macOS 27.3">
 
-From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together, so there Handful can also paste into the app you are in. It only does that when you press one of its keys. Without the permission the strip still works: it copies, and you paste.
+From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Handful still only pastes into T3 Code. Everywhere else it copies, and you press ⌘V.
 
 For **⌥X** and **⌥⇧X** macOS asks one more OK, the first time you use it: Screen & System Audio Recording. Handful then starts the Mac's own screenshot tool, and only when you press one of those two. You don't use them? Then you never need this OK.
 
