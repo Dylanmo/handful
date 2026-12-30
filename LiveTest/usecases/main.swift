@@ -95,9 +95,28 @@ if on(3) {
     ok("the old ChatGPT app is ChatGPT too, and the new one wins when both are there", ChatApp.of("com.openai.chat") == chatgpt && chatgpt.here { _ in true } == "com.openai.codex" && chatgpt.here { $0 == "com.openai.chat" } == "com.openai.chat")
 }
 
+// Gemini takes 100 MB a picture
+if on(2) { let r = Rig("huge", in: gemini), d = SelfTest.picture(6500, 5500, noise: true); r.shot("huge.png", d); r.copy(["huge.png"]); let z = r.files.first.map(size) ?? 0
+    ok("Gemini: \(d.count / 1_048_576) MB becomes less than 100 MB", d.count > gemini.image && z > 0 && z <= gemini.image, "\(z / 1_048_576) MB"); r.end() }
+
 // 9. Big ones: 24 MP photo-like screenshots
 if on(2) { let r = Rig("big", in: chatgpt), d = SelfTest.picture(3000, 2700, noise: true); r.shot("big.png", d); let t = Date(); r.copy(["big.png"]); let z = r.files.first.map(size) ?? 0
     ok("ChatGPT: \(d.count / 1_048_576) MB becomes less than 20 MB", z > 0 && z <= chatgpt.image, "\(z / 1_048_576) MB in \(Int(Date().timeIntervalSince(t) * 1000)) ms"); r.end() }
+
+// A chat website in a browser. Handful knows the browser, not the site
+if on(1) { let r = Rig("web", in: nil), names = [3, 1, 2, 7, 5, 4, 6, 11, 9, 8, 10].map { "w\($0).png" }; r.app.browser = { _ in Browser.files }
+    for i in 1...11 { r.shot("w\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
+    r.copy(names); ok("browser: eleven copied in the order I picked them, and no remark about a limit", r.files.map(\.lastPathComponent) == names && r.said == ["11 copied. Press ⌘V to paste them."], r.said.first ?? "nothing said")
+    r.shot("h.heic", encoded(SelfTest.picture(640, 400, text: "h"), .heic)!, age: 0.5)
+    r.copy(["h.heic"]); ok("browser: a heic screenshot goes as a picture every website reads", r.files.count == 1 && ["png", "jpg"].contains(r.files[0].pathExtension) && readable(r.files[0]), r.files.first?.lastPathComponent ?? "nothing")
+    r.app.open(); let dragged = r.app.files(for: [r.app.strip!.all.first { $0.url.lastPathComponent == "h.heic" }!]); r.app.close(); ok("browser: dragged from the strip too", dragged.first.map { $0.pathExtension != "heic" } == true, dragged.first?.lastPathComponent ?? "nothing")
+    r.app.browser = { _ in nil }; r.copy(["h.heic"]); ok("another app, like Finder: the file stays as it is", r.files.map(\.lastPathComponent) == ["h.heic"], r.files.first?.lastPathComponent ?? "nothing")
+    ok("macOS knows Safari as a browser, and Finder not", Browser.isOne("com.apple.Safari") && !Browser.isOne("com.apple.finder") && !Browser.isOne(nil)); r.end() }
+if on(1) { for n in [10, 11] { let r = Rig("app-\(n)", in: gemini); for i in 1...n { r.shot("a\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
+        r.copy((1...n).map { "a\($0).png" }); ok("Gemini app: \(n) pictures, \(n > 10 ? "it warns" : "no remark")", r.files.count == n && (r.said.first?.contains("only 10") == true) == (n > 10), r.said.first ?? "nothing said"); r.end() } }
+if on(3) { let r = Rig("web-switch", in: nil, may: true); r.app.browser = { _ in Browser.files }; r.shot("p1.png", SelfTest.picture(301, 90)); r.box.cursor = false
+    r.app.open(); r.app.strip!.toggle(r.app.strip!.all[0]); r.app.paste(r.app.strip!.picked); until(5) { !r.box.got.isEmpty || !r.said.isEmpty }
+    note("browser, with the one big switch of macOS 27.2 and older: nothing is pasted while the cursor is in no text box", r.box.got.isEmpty, r.box.got.isEmpty ? "" : "Handful pastes anyway, then takes the clipboard back"); spin(2); r.end() }
 
 // 10. Fast hands
 if on(3) { let r = Rig("fast", in: claude); r.app.watcher.onPicture = { r.store.saveClipboard(png: $0) }; r.app.watcher.start()

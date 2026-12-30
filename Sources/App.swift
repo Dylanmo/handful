@@ -37,6 +37,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// The chat app you were in last. ⌥⇧S and ⌥X from another app go there. T3 when nothing is known yet.
     var lastChat = App.t3
     var running: (String) -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+    var browser: (NSRunningApplication?) -> ChatApp? = { Browser.isOne($0?.bundleIdentifier) ? Browser.files : nil }
+    /// What the files have to fit: the chat app in front, else what a website takes.
+    private var fits: ChatApp? { known(target) ?? browser(target) }
     /// Where a screenshot goes: the chat in front, else the one you used last, else one that is open.
     func destination() -> (app: NSRunningApplication, chat: ChatApp)? {
         if let a = target, let c = known(a) { return (a, c) }
@@ -227,7 +230,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: What the strip asks for
 
-    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], for: known(target), cache: cache) }
+    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], for: fits, cache: cache) }
     /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit the limits of that app.
     static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], for app: ChatApp?, cache: URL) -> [URL] {
         let s = shots.filter { FileManager.default.fileExists(atPath: $0.url.path) }.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
@@ -239,7 +242,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
     private func copy(_ shots: [Shot], _ why: String) {
-        let boxes = strip?.boxes ?? [:], app = known(target), cache = cache
+        let boxes = strip?.boxes ?? [:], app = fits, cache = cache
         close()     // first, because a big picture with boxes needs a moment
         work.async {
             let urls = Self.files(shots, boxes, for: app, cache: cache)
@@ -341,7 +344,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         let cache = cache, boxes = strip?.boxes ?? [:], app: ChatApp? = chatty ? .t3 : known(target), bundle = target?.bundleIdentifier
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
-            let urls = Self.files(shots, boxes, for: app, cache: cache)
+            let urls = Self.files(shots, boxes, for: app ?? self.browser(self.target), cache: cache)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, app, bundle, seconds, back) }
         }
     }
