@@ -69,7 +69,7 @@ func address(_ e: AXUIElement) -> String { guard let u = get(e, "AXURL") as? URL
 /// Wait until the app has loaded its page before the link is sent: a link to an app that is still starting can get lost.
 func claudeNewChat() {
     calm(); var answer = AXError.success      // asked again and again: an app that is still starting does not hear it
-    let t = until(30) { answer = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue); spin(0.4); return pages().contains { (get($0, "AXURL") as? URL)?.host == "claude.ai" } }
+    let t = until(30) { answer = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue); spin(0.4); return box() != nil || pages().contains { (get($0, "AXURL") as? URL)?.host == "claude.ai" } }
     print("      the app's page is there after \(ms(t)); asking it to share its layout answered \(answer.rawValue)"); spin(1.5)
     calm(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!); spin(1.5)      // the same link Handful itself uses
 }
@@ -129,6 +129,9 @@ let words = "handful check, made up words"
 func boxText() -> String { (box().flatMap { get($0, kAXValueAttribute) as? String } ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 func onlyOurs() -> Bool { let t = boxText(); return !t.isEmpty && t.replacingOccurrences(of: words, with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 func wipe() { if onlyOurs() { key(kVK_ANSI_A, .maskCommand); spin(0.2); key(kVK_Delete); spin(0.6) } }
+/// What an earlier run of this test may have left behind, and nothing else: its own words, and pictures with its own name.
+func leftovers() { if box() == nil { return }; if onlyOurs() { print("      the made-up text of an earlier run is still in the box: taken out"); wipe() }
+    for _ in 0..<30 { guard let r = chips().first(where: { $0.1.contains(tag) }) else { break }; print("      a sample of an earlier run: taken out"); AXUIElementPerformAction(r.0, kAXPressAction as CFString); spin(0.4) } }
 func state() -> String { if box() == nil { return "no message box" }; let t = boxText(), n = chips().count; return (t.isEmpty ? "no text" : t == words ? "the made-up text" : "\(t.count) characters") + " and \(n) picture\(n == 1 ? "" : "s")" }
 func openLink(_ link: String) -> Double? { calm(); let t = Date(); NSWorkspace.shared.open(URL(string: link)!); spin(0.3); return until(12) { inFront() && box() != nil }.map { _ in Date().timeIntervalSince(t) } }
 
@@ -143,13 +146,15 @@ func link() {
 
     // Away to another page and back with the link: is the half-typed text still there?
     calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/settings")!); spin(3); print("      link to the settings page: \(box() == nil ? "left the chat" : "a message box still has the cursor")")
-    t = openLink(fresh); spin(1.5); ok("link: from another page it opens a new chat with the cursor in the box", t != nil && page().flatMap { get($0, "AXURL") as? URL }?.path == "/new", ms(t)); print("      back from the other page the box has \(state())")
-    wipe(); ok("link: the made-up text is taken out again", boxText().isEmpty, state()); if !empty() { return }
+    t = openLink(fresh); spin(1.5); ok("link: from another page it opens a new chat with the cursor in the box", t != nil && page().flatMap { get($0, "AXURL") as? URL }?.path == "/new", ms(t))
+    if t == nil, !claudeFocus() { claudeNewChat(); if box() == nil, !claudeFocus() { print("      no way back to the box, the link tests stop here"); return } }
+    print("      back from the other page the box has \(state())")
+    wipe(); ok("link: the made-up text is taken out again", box() != nil && boxText().isEmpty, state()); if !empty() { return }
 
     // A picture that was not sent yet, then the link again: the second ⌥⇧X in a row
     someone(); guard let n = put([kVK_ANSI_A]), n == 1 else { return }; _ = pasteAndCount(1); spin(2)
     t = openLink(fresh); spin(1.5); print("      link, with 1 picture not sent yet: cursor after \(ms(t)); the box then has \(state())"); _ = ctidy()
-    calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/settings")!); spin(3); _ = openLink(fresh); spin(2); print("      and after another page and back: \(state())"); if !ctidy() { return }
+    calm(); NSWorkspace.shared.open(URL(string: "claude://claude.ai/settings")!); spin(3); _ = openLink(fresh); spin(2); if box() == nil { _ = claudeFocus() }; print("      and after another page and back: \(state())"); if !ctidy() { return }
 
     // From another app, which is where ⌥⇧X is pressed
     if let other = before, other.bundleIdentifier != bundle { someone(); other.activate(); _ = until(5) { !inFront() }; spin(1)
@@ -179,7 +184,12 @@ func claude() {
     cshot("one")
     if !ctidy() || one.got == 0 { print("      the remove button is not known yet. Stopped here, so nothing piles up"); bad += 1; return }
     ok("taken out again", empty()); if !empty() { return }
-    link(); someone(); if !empty() { claudeNewChat() }; guard empty() else { print("      the box is not empty, stopped"); bad += 1; return }
+    // The same long page through Handful: in parts
+    someone(); for u in (try? fm.contentsOfDirectory(at: saved, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }; _ = SelfTest.file(saved, "\(tag)-01.png", SelfTest.picture(900, 30000, text: "page"), age: 20, from: Date())
+    if let f = put([kVK_ANSI_A]) { ok("the long page: Handful copies 13 parts", f == 13, "\(f)"); let r = pasteAndCount(f, 30); ok("the long page: all parts arrive", r.got == f, "\(r.got), all after \(ms(r.all))"); cshot("parts"); if !ctidy() { return } }
+
+    link(); if box() == nil || !empty() { print("      after the link tests, back to a clean new chat"); claudeNewChat(); if box() == nil { _ = claudeFocus() }; leftovers() }
+    guard empty() else { print("      the box is not empty (\(state())), stopped"); bad += 1; return }
 
     // Question 2: three, ten, twenty, one more than the limit
     for n in [3, 10, 20, 21] {
@@ -204,10 +214,6 @@ func claude() {
         cshot("kind-\(n)"); if steps.contains("probe"), n != "plain.png", n != "plain.jpg" { cprobe(n) }
         if !ctidy() { print("      not all came out again, stopped"); bad += 1; return }; spin(0.5)
     }
-
-    // The same long page through Handful: in parts
-    someone(); for u in (try? fm.contentsOfDirectory(at: saved, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }; _ = SelfTest.file(saved, "\(tag)-01.png", SelfTest.picture(900, 30000, text: "page"), age: 20, from: Date())
-    if let f = put([kVK_ANSI_A]) { ok("the long page: Handful copies 13 parts", f == 13, "\(f)"); let r = pasteAndCount(f, 30); ok("the long page: all parts arrive", r.got == f, "\(r.got), all after \(ms(r.all))"); cshot("parts"); if !ctidy() { return } }
 
     // Question 5: drag the newest card into the message box
     someone(); samples(2); NSPasteboard.general.clearContents(); key(kVK_ANSI_S, .maskAlternate)
@@ -263,7 +269,7 @@ func picture(_ n: String) { guard let c = card() else { return }; let f = frame(
 func tidy() { for _ in 0..<30 { guard let r = pictures().first else { return }; AXUIElementPerformAction(r, kAXPressAction as CFString); spin(0.35) } }
 
 spin(1); if args[1] == "claude" { claudeNewChat() } else { key(to.newChat.0, to.newChat.1) }; let ready = until(12) { box() != nil }; ok("a new chat, with the cursor in its message box", ready != nil, ms(ready)); if ready == nil, args[1] != "claude" || !claudeFocus() { print("      signed out, or another screen? Nothing tried"); finish() }
-if args[1] == "claude" { claudeOnlyChat() }
+if args[1] == "claude" { claudeOnlyChat(); leftovers() }
 spin(0.6); if !empty() { print("      something is already in the message box. It is left alone, nothing tested"); bad += 1; finish() }
 if steps.contains("probe") { probe("empty") }
 
