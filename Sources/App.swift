@@ -67,6 +67,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if CommandLine.arguments.contains("--show") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.open() } }
     }
 
+    func applicationWillTerminate(_ n: Notification) { chat.stop(); chat.giveBack() }
+
     // MARK: Shortcuts
 
     @discardableResult

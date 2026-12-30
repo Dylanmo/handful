@@ -50,6 +50,8 @@ class ChatBox {
         }
     }
     static var lending = 30.0
+    /// Handful quits inside those 30 seconds: off now, or it stays on until that app starts again.
+    func giveBack() { work.sync { for pid in lent.keys { AXUIElementSetAttributeValue(Self.root(pid), Self.loud as CFString, kCFBooleanFalse) }; lent = [:] } }
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
     /// With `soon` a paste is coming: the strip is open. Then also apps that have to be asked the loud way.
     func wake(_ pid: pid_t, _ bundle: String = App.t3, soon: Bool = false) { guard Access.may(bundle), soon || !Self.asks(bundle).contains(Self.loud) else { return }; work.async { self.ask(pid, bundle) } }
