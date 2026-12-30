@@ -133,7 +133,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     var targetName: String { target?.bundleIdentifier == Self.t3 ? "T3" : target?.localizedName ?? "this app" }
     private var inT3: Bool { target?.bundleIdentifier == Self.t3 }
-    var pastes: Bool { may(target?.bundleIdentifier) }
+    /// Only in T3. Anywhere else a paste can land in nothing, with the clipboard taken back after it. On an older macOS the OK is for every app, so that alone says nothing.
+    var pastes: Bool { inT3 && may(target?.bundleIdentifier) }
     func toggle() { panel == nil ? open() : close() }
 
     func open() {
