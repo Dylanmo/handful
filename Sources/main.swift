@@ -21,6 +21,9 @@ if let i = args.firstIndex(of: "--demo"), args.count > i + 1 {
     let log = d.appendingPathComponent("keys.txt"); var seen: [String] = []
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in seen.append("\(e.keyCode)"); try? seen.joined(separator: " ").write(to: log, atomically: true, encoding: .utf8); return e }
     delegate = App(store: Store(savedFolder: d.appendingPathComponent("saved"), base: d.appendingPathComponent("base"), defaults: p), prefs: p)
+    let story = d.appendingPathComponent("said.txt"); var told = ""      // what it says and how it went, for the test
+    func note(_ s: String) { DispatchQueue.main.async { told += s + "\n"; try? told.write(to: story, atomically: true, encoding: .utf8) } }
+    delegate.onSay = { note("says: " + $0) }; delegate.chat.trace = note
 }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)

@@ -68,18 +68,25 @@ class ChatBox {
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
     func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
-    /// T3 to the front, also from another space or when it is hidden. Two polite ways first, and if that takes too long the way the Dock does it.
+    /// T3 to the front, also from another space or when it is hidden. macOS does not always let one app put another in front, so there is more than one way, one after the other.
     func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) {
-        let pid = a.processIdentifier; a.unhide(); a.activate()
-        work.async { AXUIElementSetAttributeValue(Self.root(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
+        let pid = a.processIdentifier, start = Date()
+        let ways: [(String, () -> Void)] = [
+            ("activate", { a.unhide(); a.activate() }),
+            ("accessibility", { self.work.async { let r = AXUIElementSetAttributeValue(Self.root(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue); self.trace("frontmost answered \(r.rawValue)") } }),
+            ("yield", { NSApp.activate(ignoringOtherApps: true); NSApp.yieldActivation(to: a); a.activate(from: .current, options: []) }),
+            ("open", { if let u = a.bundleURL { let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: u, configuration: c) { _, e in self.trace("open answered \(e.map { "\(($0 as NSError).code)" } ?? "ok")") } } })
+        ]
         func look(_ n: Int) {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return done(true) }
-            if n == 60 { return done(false) }
-            if n == 10, let u = a.bundleURL { let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: u, configuration: c) }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { trace("T3 in front after \(Int(Date().timeIntervalSince(start) * 1000)) ms, last tried \(n == 0 ? "nothing" : ways[min((n - 1) / 12, ways.count - 1)].0)"); return done(true) }
+            if n == 80 { trace("T3 never in front"); return done(false) }
+            if n % 12 == 0, n / 12 < ways.count { ways[n / 12].1() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(n + 1) }
         }
         look(0)
     }
+    /// Only a demo or a test listens here.
+    var trace: (String) -> Void = { _ in }
     /// Work with another app never on the main thread: that app may be slow to answer.
     func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { work.async { let ok = Paster.paste(into: pid); DispatchQueue.main.async { done(ok) } } }
     /// Puts the cursor in the message box, so a paste always lands in the chat. Says no when T3 shows no message box, for example in its settings.

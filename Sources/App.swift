@@ -30,7 +30,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         self.sent = sent; self.board = board; self.store = store; self.prefs = prefs; self.chat = chat; self.cache = cache; watcher = ClipboardWatcher(board: board); loan = Loan(board)
     }
     var onSay: ((String) -> Void)?      // a test listens here, then nothing is shown
-    var may: (String?) -> Bool = Access.may, inFront: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }, t3App: () -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first }
+    // Each on a line of its own: Swift 6.4 mixes up two closures that are declared in one go.
+    var may: (String?) -> Bool = Access.may
+    var inFront: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
+    var t3App: () -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first }
     private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, keys: KeysWindow?, guide: GuideWindow?
     private var item: NSStatusItem?, watched: [URL: DispatchSourceFileSystemObject] = [:], waiting: [URL: DispatchWorkItem] = [:], follow: Timer?
     private var target: NSRunningApplication?, home = NSPoint.zero, asked = false, met: pid_t?

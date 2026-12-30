@@ -32,13 +32,16 @@ brew install --cask dylanmo/tap/handful
 | Keys | What happens |
 |---|---|
 | **⌥S** | opens the strip, and closes it again |
-| **A S D F ...** | picks a screenshot, in the order you press |
+| **A S D F ...** | picks a screenshot, in the order you press. A is the newest one you have not used |
 | **Return** | adds what you picked to the chat. Nothing picked? Then the newest, or the one you walked to with the arrows |
+| **⇧ Return** | adds everything new since your last one |
 | **Double-click** | adds that one at once, together with what you already picked |
-| **⌥⇧S** | adds the newest one without opening the strip |
-| **Space** | looks closer |
+| **⌥⇧S** | adds the newest one without opening the strip. In another app: T3 Code comes to the front, with everything new in the chat |
+| **Space** | looks closer. Drag over the big picture to draw boxes with a number, so you can write "2 is too small" |
 
 - It also shows screenshots that you only copied, so three copies in a row are three pictures and not just the last one.
+- What you used already gets small and gives its letter away. New ones are always first in line.
+- The boxes go on a copy. Your screenshot itself does not change.
 - You can drag pictures from the strip to any folder or app. Outside T3 Code the strip is a loose card.
 - Both shortcuts can be changed: menu bar, Keyboard shortcuts.
 
@@ -63,6 +66,7 @@ From macOS 27.3 you give it access to T3 Code only. Older versions have one swit
 - It keeps pictures that you copy, when there is no text or link with them. It never saves text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
 - To paste, it uses your clipboard for a moment and then puts back what was on it.
 - In T3 Code it looks where the message box is, not at what you write.
+- To see which screenshots you pasted yourself, it compares them with the pictures T3 Code keeps in `~/.t3/userdata/attachments`. It looks at the size first and only opens a picture of exactly the same size. It keeps nothing from there and changes nothing.
 - It starts with your Mac, so it doesn't miss a screenshot. Switch that off in its menu: Open at login.
 
 You don't have to believe me: the [code](Sources) is short.
