@@ -22,8 +22,12 @@ final class Plate: NSView {
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, NSMenuDelegate {
     static let t3 = "com.t3tools.t3code", inset: CGFloat = 22      // T3's own drawers are 22 px narrower on both sides
-    let store: Store, watcher = ClipboardWatcher(), chat = ChatBox(), hot = HotKeys(), loan = Loan(), prefs: UserDefaults
-    init(store: Store = Store(), prefs: UserDefaults = .standard) { self.store = store; self.prefs = prefs }
+    let store: Store, watcher: ClipboardWatcher, chat: ChatBox, hot = HotKeys(), loan: Loan, prefs: UserDefaults, cache: URL
+    /// Everything can be swapped for a test: the clipboard, the way to T3, the folders.
+    init(store: Store = Store(), prefs: UserDefaults = .standard, board: NSPasteboard = .general, chat: ChatBox = ChatBox(), cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful")) {
+        self.store = store; self.prefs = prefs; self.chat = chat; self.cache = cache; watcher = ClipboardWatcher(board: board); loan = Loan(board)
+    }
+    var onSay: ((String) -> Void)?      // a test listens here, then nothing is shown
     private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, keys: KeysWindow?, guide: GuideWindow?
     private var item: NSStatusItem?, folder: DispatchSourceFileSystemObject?, follow: Timer?, refresh: DispatchWorkItem?
     private var target: NSRunningApplication?, home = NSPoint.zero, asked = false, met: pid_t?
@@ -194,7 +198,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: What the strip asks for
 
-    private var cache: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful") }
     func files(for shots: [Shot]) -> [URL] { inT3 ? Store.fitted(shots, cache: cache) : shots.map(\.url) }
     func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
 
@@ -214,26 +217,29 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             if t3, !asked { asked = true; showGuide() }
             return
         }
-        let app = target, name = targetName, chatty = inT3, cache = cache
+        send(shots, to: target?.processIdentifier, targetName, chatty: inT3)
+    }
+    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool) {
+        let cache = cache
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
             let urls = chatty ? Store.fitted(shots, cache: cache) : shots.map(\.url)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: app, name, shots, chatty) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty) }
         }
     }
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
-    private func lend(_ urls: [URL], to app: NSRunningApplication?, _ name: String, _ shots: [Shot], _ chatty: Bool) {
+    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool) {
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
         func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(shots.count) copied. Press ⌘V to paste.") }
         func press() {
-            guard let pid = app?.processIdentifier, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, NSPasteboard.general.changeCount == turn else { return yours() }
+            guard let pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, loan.has(turn) else { return yours() }
             chat.paste(into: pid) { ok in
                 self.store.markUsed(shots, app: name)
                 guard ok else { return yours() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }
-        if chatty, let pid = app?.processIdentifier { chat.focus(pid) { $0 ? press() : yours("No message box here. ") } } else { press() }
+        if chatty, let pid { chat.focus(pid) { $0 ? press() : yours("No message box here. ") } } else { press() }
     }
     func dropped(_ shots: [Shot]) { store.markUsed(shots, app: targetName); close() }
 
@@ -269,6 +275,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         a.setFrameOrigin(NSPoint(x: 12, y: size.height + 19)); b.setFrameOrigin(NSPoint(x: w - b.frame.width - 12, y: size.height + 19)); [i, a, b].forEach(v.addSubview); return v
     }
     func say(_ s: String) {
+        if let onSay { return onSay(s) }
         toast?.orderOut(nil)
         let l = NSTextField(labelWithAttributedString: Look.text(s, 14, .medium)); l.sizeToFit()
         let v = Plate(NSSize(width: l.frame.width + 32, height: 42), radius: 12); l.setFrameOrigin(NSPoint(x: 16, y: (42 - l.frame.height) / 2)); v.addSubview(l)
