@@ -18,11 +18,11 @@ busy() { (( $(sysctl -n vm.loadavg | awk '{print int($2)}') > 60 )) }      # 20 
 WHY=; ready() { local w=; if (( $(idle) < Q )); then w="someone uses the Mac"; elif locked; then w="the screen is locked"; elif watching; then w="a video or a call is on"; elif busy; then w="the Mac is too busy"; elif ! build/any --mic; then w="a microphone is in use"; elif ! take; then w="another test has the screen"; fi
   [[ "$w" != "$WHY" && -n "$w" ]] && echo "$(date +%T) waiting: $w"; WHY=$w; [[ -z "$w" ]] }
 take() { mkdir $LOCK 2>/dev/null && echo $$ > $LOCK/pid && return 0; local p=$(cat $LOCK/pid 2>/dev/null); [[ -n "$p" ]] && ! kill -0 $p 2>/dev/null && rm -r $LOCK; return 1 }
-back() { [[ "$(cat $LOCK/pid 2>/dev/null)" == $$ ]] && { pkill -f "$COPY/Contents/MacOS/Handful"; pgrep -x Handful >/dev/null || open -g "$REAL"; rm -r $LOCK; } }
+back() { [[ "$(cat $LOCK/pid 2>/dev/null)" == $$ ]] && { pkill -f "$COPY/Contents/MacOS/Handful"; pgrep -f "Applications/Handful.app/Contents/MacOS/Handful" >/dev/null || open -g "$REAL"; rm -r $LOCK; } }
 trap back EXIT; trap 'exit 1' INT TERM
 for i in {1..6500}; do
   if ready; then
-    if (( $(idle) >= Q )); then echo "== $(date +%T) $T"; pkill -x Handful; sleep 1; build/any $T "$O" "$COPY" ${@:4}; exit $?; fi
+    if (( $(idle) >= Q )); then echo "== $(date +%T) $T"; pkill -f "Applications/Handful.app/Contents/MacOS/Handful"; sleep 1; build/any $T "$O" "$COPY" ${@:4}; exit $?; fi
     rm -r $LOCK
   fi
   sleep 5
