@@ -42,7 +42,7 @@ enum Marks {
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
         draw(boxes, in: NSRect(x: 0, y: 0, width: w, height: h), max(1, CGFloat(max(w, h)) / 1100)); NSGraphicsContext.restoreGraphicsState()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let to = folder.appendingPathComponent("\(s.url.deletingPathExtension().lastPathComponent) (\(name(boxes.count))).png")
+        let to = folder.appendingPathComponent("\(Store.base(s.url)) (\(name(boxes.count))).png")
         guard let out = c.makeImage(), let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(d, out, nil); guard CGImageDestinationFinalize(d) else { return nil }
         return Shot(url: to, date: s.date, bytes: (try? FileManager.default.attributesOfItem(atPath: to.path)[.size] as? Int) ?? 0, fromClipboard: s.fromClipboard)

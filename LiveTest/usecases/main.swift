@@ -1,0 +1,114 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+// Situations from daily use, without a permission, without the real clipboard and without anybody's screen: ./usecases.sh [seconds for the long run]
+// The self-test asks "does each part do its job". This asks "what if someone really uses it": 600 screenshots, strange names, a file that is thrown away while the strip is open.
+setbuf(stdout, nil); _ = NSApplication.shared
+var bad = 0
+func ok(_ n: String, _ c: Bool, _ more: String = "") { print((c ? "PASS " : "FAIL ") + n + (more.isEmpty ? "" : "  [\(more)]")); if !c { bad += 1 } }
+/// A question that only the real app can answer. It counts as a failure when it is decided.
+func note(_ n: String, _ c: Bool, _ more: String = "") { print((c ? "PASS " : "OPEN ") + n + (more.isEmpty ? "" : "  [\(more)]")) }
+func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+@discardableResult func until(_ s: Double, _ c: () -> Bool) -> Bool { let t = Date(); while Date().timeIntervalSince(t) < s { if c() { return true }; spin(0.02) }; return c() }
+func ms(_ f: () -> Void) -> Int { let t = Date(); f(); return Int(Date().timeIntervalSince(t) * 1000) }
+let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("handful-uses-\(getpid())"), now = Date()
+let suite = "handful.uses.\(getpid())"
+
+/// One Handful with folders, settings and a clipboard of its own, in front of a pretended chat app.
+final class Rig {
+    let store: Store, app: App, box: SelfTest.GoodBox, board: NSPasteboard, saved: URL, cache: URL, prefs: UserDefaults; var said: [String] = []
+    init(_ n: String, in chat: ChatApp?, may: Bool = false) {
+        let d = tmp.appendingPathComponent(n); saved = d.appendingPathComponent("saved"); cache = d.appendingPathComponent("cache"); try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
+        prefs = UserDefaults(suiteName: "\(suite).\(n)")!; board = NSPasteboard(name: .init("\(suite).\(n)")); board.clearContents(); box = SelfTest.GoodBox(board)
+        store = Store(savedFolder: saved, base: d.appendingPathComponent("base"), defaults: prefs)
+        app = App(store: store, prefs: prefs, board: board, chat: box, cache: cache, sent: d.appendingPathComponent("sent"))
+        app.known = { _ in chat }; app.may = { _ in may }; app.hasT3 = { false }; app.t3App = { nil }; app.inFront = { NSRunningApplication.current }; app.onSay = { [unowned self] in said.append($0) }
+    }
+    @discardableResult func shot(_ name: String, _ data: Data, age: Double = 5) -> URL { SelfTest.file(saved, name, data, age: age, from: now) }
+    var files: [URL] { board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
+    /// Opens the strip, picks these by name, and waits until they are copied.
+    func copy(_ names: [String], before: (Strip) -> Void = { _ in }) { app.open(); let s = app.strip!; for n in names { if let x = s.all.first(where: { $0.url.lastPathComponent == n }) { s.toggle(x) } else { print("      not in the strip: \(n)") } }; before(s); said = []; app.paste(s.picked); until(20) { !said.isEmpty } }
+    func end() { app.close(); board.releaseGlobally(); prefs.removePersistentDomain(forName: board.name.rawValue) }
+}
+func size(_ u: URL) -> Int { (try? fm.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0 }
+func readable(_ u: URL) -> Bool { CGImageSourceCreateWithURL(u as CFURL, nil).map { CGImageSourceGetCount($0) > 0 && CGImageSourceCreateImageAtIndex($0, 0, nil) != nil } ?? false }
+func encoded(_ png: Data, _ t: UTType) -> Data? { let r = NSBitmapImageRep(data: png)!.cgImage!, d = NSMutableData(); guard let o = CGImageDestinationCreateWithData(d, t.identifier as CFString, 1, nil) else { return nil }; CGImageDestinationAddImage(o, r, nil); return CGImageDestinationFinalize(o) ? d as Data : nil }
+let claude = ChatApp.all[1], chatgpt = ChatApp.all[2], gemini = ChatApp.all[3], chats = [ChatApp.t3, claude, chatgpt, gemini]
+/// The parts do not need each other, so usecases.sh runs them side by side.
+let part = CommandLine.arguments.dropFirst().compactMap { $0.hasPrefix("part") ? Int($0.dropFirst(4)) : nil }.first
+func on(_ n: Int) -> Bool { part == nil || part == n }
+let long = CommandLine.arguments.dropFirst().compactMap(Double.init).first ?? 15
+
+// 1. Three pictures for each chat app, copied in the order they were picked, original files
+if on(1) { for c in chats { let r = Rig("three-\(c.name)", in: c); for i in 1...4 { r.shot("s\(i).png", SelfTest.picture(300 + i, 200, text: "\(i)"), age: Double(i) * 10) }
+    r.copy(["s3.png", "s1.png", "s2.png"]); ok("\(c.name): three in the order I picked them", r.files.map(\.lastPathComponent) == ["s3.png", "s1.png", "s2.png"] && r.said.first?.hasPrefix("3 copied") == true, r.said.first ?? "nothing said"); r.end() } }
+
+// 2. Names as people have them
+if on(1) { let r = Rig("names", in: claude), names = ["Screenshot 2026-12-30 at 11.14.05 PM.png", "ภาพหน้าจอ 2569-12-30.png", "schermafbeelding “één”.png", "a.b.c (1 box).png", "🧾 bon #3 100%.png", String(repeating: "x", count: 240) + ".png"]
+    for (i, n) in names.enumerated() { r.shot(n, SelfTest.picture(200 + i, 120), age: Double(i)) }
+    r.copy(names); ok("strange names: all six arrive", r.files.map { $0.lastPathComponent.precomposedStringWithCanonicalMapping } == names.map(\.precomposedStringWithCanonicalMapping) && r.files.allSatisfy(readable), "\(r.files.count)")
+    r.app.open(); let s = r.app.strip!, x = s.all.first { $0.url.lastPathComponent.hasPrefix("xxx") }!; s.mark(x, CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)); r.said = []; r.app.paste(s.picked); until(5) { !r.said.isEmpty }
+    let got = r.files; ok("a very long name keeps its box", got.count == 1 && got[0] != x.url && readable(got[0]), got.first.map { "\($0.lastPathComponent.count) long" } ?? "nothing"); r.end() }
+
+// 3. Kinds of pictures. The chat apps all take png and jpg; macOS can also save heic
+if on(1) { for c in chats { let r = Rig("kinds-\(c.name)", in: c), p = SelfTest.picture(640, 400, text: "k"); var n: [String] = []
+        for (t, e) in [(UTType.png, "png"), (.jpeg, "jpg"), (.heic, "heic"), (.webP, "webp")] { if let d = encoded(p, t) { r.shot("k.\(e)", d); n.append("k.\(e)") } else { print("      this Mac cannot write \(e)") } }
+        r.copy(n); let e = r.files.map { $0.pathExtension.lowercased() }; ok("\(c.name): a heic screenshot goes in as something it can read", r.files.count == n.count && !e.contains("heic") && r.files.allSatisfy(readable), e.joined(separator: " ")); r.end() } }
+
+// 4. A web page of 30,000 pixels high. Claude says no above 8000
+if on(1) { let r = Rig("tall", in: claude); r.shot("tall.png", SelfTest.picture(900, 30000, text: "t")); r.shot("wide.png", SelfTest.picture(12000, 700, text: "w"), age: 9); r.copy(["tall.png", "wide.png"])
+    let px = r.files.compactMap(Thumbs.pixels); note("Claude: nothing above 8000 pixels", px.count == 2 && px.allSatisfy { max($0.width, $0.height) <= 8000 }, px.map { "\(Int($0.width))x\(Int($0.height))" }.joined(separator: " ")); r.end() }
+
+// 5. Thrown away, or not finished, while the strip is open
+if on(2) { let r = Rig("gone", in: claude); for i in 1...3 { r.shot("g\(i).png", SelfTest.picture(210 + i, 120), age: Double(i)) }
+    r.copy(["g1.png", "g2.png", "g3.png"]) { _ in try! fm.removeItem(at: r.saved.appendingPathComponent("g2.png")) }
+    ok("one thrown away meanwhile: the other two still go, and it counts two", r.files.map(\.lastPathComponent) == ["g1.png", "g3.png"] && r.said.first?.hasPrefix("2 copied") == true, "\(r.files.map(\.lastPathComponent)) \(r.said.first ?? "")")
+    let keep = "mine"; r.board.clearContents(); r.board.setString(keep, forType: .string); r.copy(["g1.png"]) { _ in try! fm.removeItem(at: r.saved.appendingPathComponent("g1.png")) }
+    ok("the only one thrown away: your clipboard stays, and it says so", r.board.string(forType: .string) == keep && r.said.first?.contains("copied") == false, r.said.first ?? "nothing said"); r.end() }
+if on(2) { let r = Rig("broken", in: claude); r.shot("good.png", SelfTest.picture(222, 120)); r.shot("empty.png", Data(), age: 1); r.shot("half.png", SelfTest.picture(900, 900, noise: true).prefix(4000) as Data, age: 2)
+    r.app.open(); ok("an empty file is not offered", r.app.strip!.all.map(\.url.lastPathComponent).contains("empty.png") == false, r.app.strip!.all.map(\.url.lastPathComponent).joined(separator: " ")); r.end() }
+
+// 6. The picture was changed in Markup and saved under the same name: the strip shows the new one
+if on(2) { let r = Rig("markup", in: claude); let u = r.shot("m.png", SelfTest.picture(400, 300, hue: 0.0)); r.app.open(); spin(0.3); let a = Thumbs.load(u, side: Card.side), pa = Thumbs.pixels(u); r.app.close()
+    r.shot("m.png", SelfTest.picture(400, 200, hue: 0.6)); r.app.open(); spin(0.3); let b = Thumbs.load(u, side: Card.side), pb = Thumbs.pixels(u)
+    ok("changed in Markup: the new picture shows", a !== b && pa != pb && pb == NSSize(width: 400, height: 200), "\(pb.map { "\($0)" } ?? "none")"); r.end() }
+
+// 7. A lot of them
+if on(2) { let r = Rig("many", in: claude), one = SelfTest.picture(1200, 800, text: "m"); for i in 0..<600 { r.shot("m\(i).png", one, age: Double(i) * 100) }
+    let a = ms { r.app.open() }; ok("600 screenshots: the strip opens within a quarter of a second", a < 250, "\(a) ms"); ok("and shows the newest 40", r.app.strip!.all.count == 40)
+    r.app.close(); let b = ms { r.app.open() }; ok("the second time too", b < 250, "\(b) ms"); r.end() }
+
+// 8. More than an app takes in one go
+if on(1) { for (c, most) in [(claude, 20), (gemini, 10)] { let r = Rig("over-\(c.name)", in: c); for i in 1...(most + 2) { r.shot("o\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }
+        r.copy((1...(most + 2)).map { "o\($0).png" }); ok("\(c.name): \(most + 2) copied, and it warns", r.files.count == most + 2 && r.said.first?.contains("only \(most)") == true, r.said.first ?? ""); r.end() } }
+
+// 9. Big ones: 24 MP photo-like screenshots
+if on(2) { let r = Rig("big", in: chatgpt), d = SelfTest.picture(3000, 2700, noise: true); r.shot("big.png", d); let t = Date(); r.copy(["big.png"]); let z = r.files.first.map(size) ?? 0
+    ok("ChatGPT: \(d.count / 1_048_576) MB becomes less than 20 MB", z > 0 && z <= chatgpt.image, "\(z / 1_048_576) MB in \(Int(Date().timeIntervalSince(t) * 1000)) ms"); r.end() }
+
+// 10. Fast hands
+if on(3) { let r = Rig("fast", in: claude); r.app.watcher.onPicture = { r.store.saveClipboard(png: $0) }; r.app.watcher.start()
+    for i in 1...6 { r.board.clearContents(); r.board.setData(SelfTest.picture(300 + i, 90), forType: .png); spin(0.7) }
+    ok("six clipboard screenshots in four seconds: all kept", r.store.recent().count == 6, "\(r.store.recent().count)")
+    r.board.clearContents(); r.board.setData(SelfTest.picture(400, 90), forType: .png); r.app.open(); ok("⌥S in the same moment shows the newest first", r.app.strip?.all.first.flatMap { Thumbs.pixels($0.url)?.width } == 400); r.app.close()
+    r.said = []; for _ in 1...3 { r.app.open(); let s = r.app.strip!; s.toggle(s.all[0]); r.app.paste(s.picked) }; until(5) { r.said.count >= 3 }; spin(0.3); ok("copying three times in a row leaves one picture on the clipboard, and no copy of itself in the strip", r.files.count == 1 && r.store.recent().count == 7, "\(r.files.count), \(r.store.recent().count)")
+    r.board.clearContents(); r.board.setString("a password", forType: .string); spin(0.8); ok("text you copy after that is left alone", r.board.string(forType: .string) == "a password" && r.store.recent().count == 7); r.end() }
+
+// 11. It pastes for you: your own clipboard comes back
+if on(3) { for c in chats.dropFirst() { let r = Rig("lend-\(c.name)", in: c, may: true); r.shot("p1.png", SelfTest.picture(301, 90)); r.shot("p2.png", SelfTest.picture(302, 90), age: 9); r.board.clearContents(); r.board.setString("mine", forType: .string)
+        r.app.open(); let s = r.app.strip!; s.toggle(s.all[1]); s.toggle(s.all[0]); r.app.paste(s.picked); until(4) { !r.box.got.isEmpty }; let got = r.box.got; until(4) { r.board.string(forType: .string) == "mine" }
+        ok("\(c.name), with the OK: pasted once, in order, clipboard back", got == [["p2", "p1"]] && r.board.string(forType: .string) == "mine", "\(got)")
+        r.box.cursor = false; r.app.open(); r.app.strip!.toggle(r.app.strip!.all[0]); r.said = []; r.app.paste(r.app.strip!.picked); until(5) { !r.said.isEmpty }; ok("\(c.name), cursor not in the message box: copied instead", r.box.got.count == 1 && r.files.count == 1, r.said.first ?? "nothing said"); r.end() } }
+
+// 12. A folder that is not there, or is empty
+if on(2) { let d = tmp.appendingPathComponent("nofolder"), p = UserDefaults(suiteName: suite + ".nf")!, st = Store(savedFolder: d.appendingPathComponent("away"), base: d.appendingPathComponent("base"), defaults: p); ok("the screenshot folder is gone: no crash, nothing shown", st.recent().isEmpty); st.saveClipboard(png: SelfTest.picture(90, 90)); ok("clipboard ones still work", st.recent().count == 1) }
+
+// 13. The long run: open, pick, close, again and again
+func memory() -> Int { var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size); let k = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }; return k == KERN_SUCCESS ? Int(i.phys_footprint) / 1_048_576 : 0 }
+if on(4) { let r = Rig("long", in: claude); for i in 0..<40 { r.shot("l\(i).png", SelfTest.picture(1200, 800, text: "\(i)"), age: Double(i) * 50) }
+    func round() { autoreleasepool { r.app.open(); let s = r.app.strip!; s.toggle(s.all[2]); s.look(at: s.all[1]); s.mark(s.all[1], CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3)); r.app.close(); spin(0.01) } }
+    for _ in 1...20 { round() }; let m0 = memory(), end = Date().addingTimeInterval(long); var n = 0, worst = 0; while Date() < end { worst = max(worst, ms(round)); n += 1 }; let m1 = memory()
+    ok("\(n) times open and close: memory stays level", m1 - m0 < 60, "\(m0) to \(m1) MB, slowest \(worst) ms"); r.end() }
+
+try? fm.removeItem(at: tmp); print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)

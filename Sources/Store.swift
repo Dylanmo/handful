@@ -58,7 +58,7 @@ final class Store {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
         return files.compactMap { u in
             guard ["png", "jpg", "jpeg", "heic", "webp"].contains(u.pathExtension.lowercased()),
-                  let v = try? u.resourceValues(forKeys: keys), let d = v.creationDate, !onlyMarked || Self.marked(u) else { return nil }
+                  let v = try? u.resourceValues(forKeys: keys), let d = v.creationDate, v.fileSize != 0, !onlyMarked || Self.marked(u) else { return nil }      // empty: still being written, or broken
             return Shot(url: u, date: d, bytes: v.fileSize ?? 0, fromClipboard: clip)
         }
     }
@@ -131,7 +131,7 @@ final class Store {
     static func pasted(_ shots: [Shot], in folder: URL, copies: URL? = nil) -> [Shot] {
         guard !shots.isEmpty else { return [] }
         let made = copies.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.fileSizeKey]) } ?? []
-        let looks = shots.map { s in [(s.url, s.bytes)] + made.filter { $0.lastPathComponent.hasPrefix(s.url.deletingPathExtension().lastPathComponent + " (") }.map { ($0, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1) } }
+        let looks = shots.map { s in [(s.url, s.bytes)] + made.filter { $0.lastPathComponent.hasPrefix(base(s.url) + " (") }.map { ($0, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1) } }
         let sizes = Set(looks.flatMap { $0.map(\.1) }), keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []).compactMap { u -> (URL, Int, Date)? in
             guard let v = try? u.resourceValues(forKeys: keys), let n = v.fileSize, sizes.contains(n), let d = v.creationDate else { return nil }; return (u, n, d) }
@@ -166,20 +166,26 @@ final class Store {
 
     // MARK: Fit T3's limits
 
-    /// Files as they are. Only a picture that is too big for this app (T3: 10 MB, or 80 MB together) gets a smaller copy.
+    /// Files as they are. Only a picture that is too big for this app (T3: 10 MB, or 80 MB together), or a HEIC, gets a copy.
     static func fitted(_ shots: [Shot], for app: ChatApp = .t3, cache: URL) -> [URL] {
-        var urls = shots.map { $0.bytes > app.image ? smaller($0.url, cache: cache) : $0.url }
+        var urls = shots.map { s -> URL in
+            // macOS can save screenshots as HEIC. Not every chat app reads those, so they go as PNG or JPEG, in full size when that fits
+            if ["heic", "heif"].contains(s.url.pathExtension.lowercased()), let p = Thumbs.pixels(s.url) { return smaller(s.url, cache: cache, sides: [Int(max(p.width, p.height)), 3840, 2560], most: app.image) }
+            return s.bytes > app.image ? smaller(s.url, cache: cache, most: app.image) : s.url
+        }
         func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
         if urls.map(size).reduce(0, +) > app.message {
             urls = urls.map { size($0) > 1_000_000 ? smaller($0, cache: cache, sides: [2560], jpegOnly: true) : $0 }
         }
         return urls
     }
+    /// The start of the name of a copy. A name may be 255 bytes long, and " (2 boxes)" still has to fit behind it.
+    static func base(_ u: URL) -> String { var n = u.deletingPathExtension().lastPathComponent; while n.utf8.count > 200 { n.removeLast() }; return n }
 
-    static func smaller(_ url: URL, cache: URL, sides: [Int] = [3840, 2560], jpegOnly: Bool = false) -> URL {
+    static func smaller(_ url: URL, cache: URL, sides: [Int] = [3840, 2560], jpegOnly: Bool = false, most: Int = Limits.image) -> URL {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return url }
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        let base = url.deletingPathExtension().lastPathComponent
+        let base = Self.base(url)
         for side in sides {
             let opt: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceCreateThumbnailWithTransform: true]
             guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opt as CFDictionary) else { continue }
@@ -187,7 +193,7 @@ final class Store {
                 let out = cache.appendingPathComponent("\(base) (\(side)).\(ext)")
                 guard let dst = CGImageDestinationCreateWithURL(out as CFURL, type.identifier as CFString, 1, nil) else { continue }
                 CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
-                if CGImageDestinationFinalize(dst), let n = try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize, n <= Limits.image { return out }
+                if CGImageDestinationFinalize(dst), let n = try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize, n <= most { return out }
             }
         }
         return url
