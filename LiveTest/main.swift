@@ -153,23 +153,32 @@ if inFront() {
         ok("drawing a box keeps the strip and the big picture open", strip() != nil && peek() && inFront())
         sh("/usr/sbin/screencapture", ["-x", "-R", "\(Int(q.minX)),\(Int(q.minY)),\(Int(q.width)),\(Int(q.height))", "\(out)/5-box.png"])
         click(CGPoint(x: q.maxX - 60, y: q.maxY - 25), 1); let t = until(5) { removers().count >= 1 }
-        let marked = ((try? fm.contentsOfDirectory(atPath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful").path)) ?? []).filter { $0.hasSuffix("(1 box).png") }
+        let marked = ((try? fm.contentsOfDirectory(atPath: tmp.appendingPathComponent("cache").path)) ?? []).filter { $0.hasSuffix("(1 box).png") }
         ok("the button adds it with its box", removers().count == 1 && !marked.isEmpty && strip() == nil, ms(t)); spin(1.8); also += marked.map { ($0 as NSString).deletingPathExtension }; tidyChat(); ok("removed again, with the box", removers().isEmpty)
     } else { ok("the big picture opened", false) }
 }
 
-// 10. ⌥⇧S from another app. That app is this test: a small window of its own
+// 10. ⌥⇧S from another app. That app is this test: a small window of its own. Then again with T3 hidden, and with its window in the Dock
 if inFront() {
-    let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []), me = NSApplication.shared; me.setActivationPolicy(.regular); me.finishLaunching(); windowed = true
-    let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false); w.title = "Handful test"; w.isReleasedWhenClosed = false; w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true)
-    let away = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; ok("another app is in front", away != nil, ms(away))
-    if away != nil {
-        for i in 1...2 { NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(500 + i, 300, text: "\(i)"), forType: .png); _ = until(2) { caught() == before.count + i }; spin(1.1) }
+    let me = NSApplication.shared; me.setActivationPolicy(.regular); me.finishLaunching(); windowed = true; var made = 0
+    let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false); w.title = "Handful test"; w.isReleasedWhenClosed = false
+    let page = get(root, kAXMainWindowAttribute) as! AXUIElement, full = get(page, "AXFullScreen") as? Bool == true; print("      T3 is \(full ? "full screen" : "a normal window")")
+    func small() -> Bool { get(page, kAXMinimizedAttribute) as? Bool == true }
+    func from(_ how: String, shots: Int, _ away: () -> Void) {
+        guard inFront() else { return ok("T3 in front before: \(how)", false) }
+        let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+        w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true); let a = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; ok("another app is in front, \(how)", a != nil, ms(a)); if a == nil { return }
+        away(); spin(0.6)
+        for i in 1...shots { made += 1; NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(500 + made, 300, text: "\(made)"), forType: .png); _ = until(2) { caught() == before.count + i }; spin(1.1) }
         also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; key(kVK_ANSI_S, [.maskAlternate, .maskShift])
-        let f = until(4, inFront); ok("⌥⇧S brings T3 to the front", f != nil, ms(f)); let t = until(6) { removers().count >= 2 }
-        ok("with both new screenshots in the chat", also.count == 2 && removers().count == 2, ms(t)); spin(1.8); ok("and your clipboard is back", NSPasteboard.general.types?.contains(.fileURL) != true)
-        w.orderOut(nil); windowed = false; me.setActivationPolicy(.accessory); _ = until(1, inFront); tidyChat(); ok("removed again as well", removers().isEmpty)
+        let f = until(4, inFront); ok("⌥⇧S brings T3 to the front, \(how)", f != nil && !small(), ms(f)); let t = until(8) { removers().count >= shots }
+        ok("with \(shots == 1 ? "the new screenshot" : "both new screenshots") in the chat", also.count == shots && removers().count == shots, ms(t)); spin(1.8); ok("and your clipboard is back", NSPasteboard.general.types?.contains(.fileURL) != true)
+        t3.unhide(); if small() { AXUIElementSetAttributeValue(page, kAXMinimizedAttribute as CFString, kCFBooleanFalse); spin(0.6) }; if !inFront() { t3.activate(); _ = until(2, inFront) }      // whatever happened, T3 is back
+        tidyChat(); ok("removed again as well", removers().isEmpty)
     }
+    from("T3 behind it", shots: 2) {}
+    if !full { from("T3 hidden", shots: 1) { t3.hide() }; from("T3 in the Dock", shots: 1) { AXUIElementSetAttributeValue(page, kAXMinimizedAttribute as CFString, kCFBooleanTrue) } }
+    w.orderOut(nil); windowed = false; me.setActivationPolicy(.accessory)
 }
 Paster.restore(clip)
 finish()

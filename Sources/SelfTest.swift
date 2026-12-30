@@ -121,8 +121,11 @@ enum SelfTest {
         ok("a picture over 10 MB does not hold up the strip (\(Int(took * 1000)) ms)", took < 0.1 && said.isEmpty)
         let wait = Date(); while said.isEmpty, Date().timeIntervalSince(wait) < 15 { spin(0.05) }
         let on2 = b2.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        ok("no message box: it says so, and the picture stays copied", said == ["No message box here. 1 copied. Press ⌘V to paste."] && on2?.count == 1 && on2?[0].deletingLastPathComponent().lastPathComponent == "cache2" && store.usedIn(heavy) == nil); b2.releaseGlobally()
+        ok("no message box: it says so, and the picture stays copied", said == ["No message box here. 1 copied. Press ⌘V to paste."] && on2?.count == 1 && on2?[0].deletingLastPathComponent().lastPathComponent == "cache2" && store.usedIn(heavy) == nil)
 
+        said = []; let t9 = Date(); app.copy([heavy]); let took9 = Date().timeIntervalSince(t9), quiet = said.isEmpty, w9 = Date(); while said.isEmpty, Date().timeIntervalSince(w9) < 15 { spin(0.05) }
+        ok("copying a big one does not hold up the strip either (\(Int(took9 * 1000)) ms)", took9 < 0.1 && quiet && said == ["1 copied. Press ⌘V to paste it."])
+        b2.releaseGlobally()
         let fresh = Store.tidyCopies(cache), later = Store.tidyCopies(cache, now: Date().addingTimeInterval(4000)); ok("the smaller copies do not stay behind", fresh == 0 && later > 0 && (try! fm.contentsOfDirectory(atPath: cache.path)).isEmpty && fm.fileExists(atPath: big.path))
 
         // The strip
@@ -201,6 +204,9 @@ enum SelfTest {
         var ready = false; away.findPasted { ready = true }; let w3 = Date(); while !ready, Date().timeIntervalSince(w3) < 5 { spin(0.02) }
         ok("and then it counts as used", st3.usedIn(st3.recent()[0]) == "T3" && st3.usedIn(st3.recent()[1]) == nil)
         st3.saveClipboard(png: p1); ok("copied again: it is new again", st3.usedIn(st3.recent()[0]) == nil && st3.recent()[0].url.lastPathComponent == f1.lastPathComponent)
+
+        let boxed = tmp.appendingPathComponent("copies"), ones = st3.recent().filter { $0.url.lastPathComponent == "two.png" }, mk = Marks.copy(ones[0], [CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)], to: boxed)!
+        _ = file(mineDir, "x4.png", try! Data(contentsOf: mk.url), age: 5, from: Date()); ok("a picture with boxes that you pasted yourself counts too", Store.pasted(ones, in: mineDir).isEmpty && Store.pasted(ones, in: mineDir, copies: boxed) == ones); try! fm.removeItem(at: mineDir.appendingPathComponent("x4.png"))
 
         // 2. ⌥⇧S from another app. T3 is played by this test itself
         func name(_ u: URL) -> String { u.deletingPathExtension().lastPathComponent }

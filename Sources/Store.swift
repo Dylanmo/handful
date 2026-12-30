@@ -127,12 +127,15 @@ final class Store {
 
     /// Which of these did you paste in T3 yourself? T3 keeps every picture from a chat in a folder on this Mac, unchanged. Handful looks at the size first and only then compares the two files.
     static let t3Pictures = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/attachments")
-    static func pasted(_ shots: [Shot], in folder: URL) -> [Shot] {
+    /// Copies are the ones with boxes, and the smaller ones: named after the screenshot, with something between brackets behind it.
+    static func pasted(_ shots: [Shot], in folder: URL, copies: URL? = nil) -> [Shot] {
         guard !shots.isEmpty else { return [] }
-        let sizes = Set(shots.map(\.bytes)), keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
+        let made = copies.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.fileSizeKey]) } ?? []
+        let looks = shots.map { s in [(s.url, s.bytes)] + made.filter { $0.lastPathComponent.hasPrefix(s.url.deletingPathExtension().lastPathComponent + " (") }.map { ($0, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1) } }
+        let sizes = Set(looks.flatMap { $0.map(\.1) }), keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []).compactMap { u -> (URL, Int, Date)? in
             guard let v = try? u.resourceValues(forKeys: keys), let n = v.fileSize, sizes.contains(n), let d = v.creationDate else { return nil }; return (u, n, d) }
-        return shots.filter { s in files.contains { $0.1 == s.bytes && $0.2 >= s.date.addingTimeInterval(-2) && FileManager.default.contentsEqual(atPath: $0.0.path, andPath: s.url.path) } }
+        return zip(shots, looks).filter { s, look in look.contains { mine in files.contains { $0.1 == mine.1 && $0.2 >= s.date.addingTimeInterval(-2) && FileManager.default.contentsEqual(atPath: $0.0.path, andPath: mine.0.path) } } }.map(\.0)
     }
 
     // MARK: Groups

@@ -78,12 +78,17 @@ class ChatBox {
             ("open", { if let u = a.bundleURL { let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: u, configuration: c) { _, e in self.trace("open answered \(e.map { "\(($0 as NSError).code)" } ?? "ok")") } } })
         ]
         func look(_ n: Int) {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { trace("T3 in front after \(Int(Date().timeIntervalSince(start) * 1000)) ms, last tried \(n == 0 ? "nothing" : ways[min((n - 1) / 12, ways.count - 1)].0)"); return done(true) }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { trace("T3 in front after \(Int(Date().timeIntervalSince(start) * 1000)) ms, last tried \(n == 0 ? "nothing" : ways[min((n - 1) / 12, ways.count - 1)].0)"); work.async { Self.unfold(pid) }; return done(true) }
             if n == 80 { trace("T3 never in front"); return done(false) }
             if n % 12 == 0, n / 12 < ways.count { ways[n / 12].1() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(n + 1) }
         }
         look(0)
+    }
+    /// In the Dock as a small window? Then there is no message box. Only when no other window of T3 is open.
+    private static func unfold(_ pid: pid_t) {
+        let all = get(root(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []; func small(_ w: AXUIElement) -> Bool { get(w, kAXMinimizedAttribute) as? Bool == true }
+        if let w = all.first, all.allSatisfy(small) { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
     }
     /// Only a demo or a test listens here.
     var trace: (String) -> Void = { _ in }

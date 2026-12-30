@@ -122,7 +122,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func findPasted(done: @escaping () -> Void = {}) {
         watch(sent) { [weak self] in self?.findPasted() }
         let left = store.recent().filter { store.usedIn($0) == nil }, sent = sent
-        looking.async { let hit = Store.pasted(left, in: sent); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh() }; done() } }
+        looking.async { [cache] in let hit = Store.pasted(left, in: sent, copies: cache); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh() }; done() } }
     }
     private let looking = DispatchQueue(label: "handful.pasted", qos: .utility)
     private func fresh() { let r = store.recent(); Thumbs.warm(r); if let s = strip, s.dragging.isEmpty { s.show(r) } }
@@ -221,8 +221,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
     private func copy(_ shots: [Shot], _ why: String) {
-        watcher.check(now: true); Paster.write(files(for: shots), to: board); loan.leave(); watcher.ignoreCurrent(); close()
-        say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+        let boxes = strip?.boxes ?? [:], chatty = inT3, cache = cache
+        close()     // first, because a big picture with boxes needs a moment
+        work.async {
+            let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
+            DispatchQueue.main.async {
+                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
+                self.say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+            }
+        }
     }
     /// The newest one goes straight into the chat, without the strip. From another app T3 comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
