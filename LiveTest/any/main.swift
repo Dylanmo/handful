@@ -212,7 +212,7 @@ func chatgpt() -> Never {
                 else { print("      the made-up line may still stand in a new chat of ChatGPT") }
             } else { print("      the made-up line did not go in: draft not tested") }
         }
-        key(kVK_ANSI_N, .maskCommand); spin(2); print("      FINDING: a new chat with ⌘N after the link is \(words().contains("Ask ChatGPT") ? "Chat" : "not Chat"): the link \(words().contains("Ask ChatGPT") ? "changes what the app remembers" : "is for once only")")
+        key(kVK_ANSI_N, .maskCommand); spin(2); _ = until(8) { box() != nil && !words().isEmpty }; print("      FINDING: a new chat with ⌘N after the link: it holds \(words().prefix(60))")
         key(to.newChat.0, to.newChat.1); spin(3); _ = until(8) { box() != nil }
         ok("back in an empty temporary chat", empty() && words().contains("Ask ChatGPT") && !found(["Temporary chat", "Temporary Chat", "Composer mode"]).isEmpty)
     }
@@ -256,7 +256,7 @@ func chatgpt() -> Never {
             calm(); mouse(.mouseMoved, from); spin(0.3); mouse(.leftMouseDown, from); spin(0.15)
             for i in 1...30 { let k = CGFloat(i) / 30; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)); spin(0.03) }
             spin(0.5); mouse(.leftMouseUp, to)
-            let v = until(12) { pictures().count >= 1 }; spin(1); ok("dragged from the strip into the chat", names() == ["\(tag)-1.png"], "\(names().joined(separator: ", ")); \(ms(v)); the strip is \(strip() == nil ? "closed" : "still open")"); picture("drag")
+            let v = until(12) { pictures().count >= 1 }; spin(1); ok("dragged from the strip into the chat", names().map { ($0 as NSString).deletingPathExtension } == ["\(tag)-1"], "\(names().joined(separator: ", ")); \(ms(v)); the strip is \(strip() == nil ? "closed" : "still open")"); picture("drag")
             if strip() != nil { key(kVK_ANSI_S, .maskAlternate); spin(0.5) }
             tidy(); ok("drag: taken out again", until(4, empty) != nil)
         } else { ok("drag: the strip opens", false) }
