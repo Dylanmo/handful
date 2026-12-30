@@ -166,11 +166,11 @@ final class Store {
 
     // MARK: Fit T3's limits
 
-    /// Files as they are. Only a picture over 10 MB, or a pile over 80 MB, gets smaller copies.
-    static func fitted(_ shots: [Shot], cache: URL) -> [URL] {
-        var urls = shots.map { $0.bytes > Limits.image ? smaller($0.url, cache: cache) : $0.url }
+    /// Files as they are. Only a picture that is too big for this app (T3: 10 MB, or 80 MB together) gets a smaller copy.
+    static func fitted(_ shots: [Shot], for app: ChatApp = .t3, cache: URL) -> [URL] {
+        var urls = shots.map { $0.bytes > app.image ? smaller($0.url, cache: cache) : $0.url }
         func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
-        if urls.map(size).reduce(0, +) > Limits.message {
+        if urls.map(size).reduce(0, +) > app.message {
             urls = urls.map { size($0) > 1_000_000 ? smaller($0, cache: cache, sides: [2560], jpegOnly: true) : $0 }
         }
         return urls

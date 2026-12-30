@@ -279,7 +279,7 @@ final class Strip: NSView {
             views.append(KeyHint(ready == nil ? [.word("Nothing new since your last one")] : [.key("↩"), .word(does + (focus == 0 && !used.contains(all[0].url) ? "the newest" : "this one"))]))
             views.append(keys); if fresh.count > 1 { views.append(Pill("\(host.pastes ? "Add" : "Copy") \(fresh.count) new ⇧↩", tint: true) { [weak self] in self?.addNew() }) }
         } else {
-            let app = host.targetName, name = !host.pastes ? "Copy \(picked.count) ↩" : app == "T3" ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
+            let app = host.targetName, name = !host.pastes ? "Copy \(picked.count) ↩" : ChatApp.all.contains { $0.name == app } ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
             views = [keys, Pill("Clear") { [weak self] in self?.clear() }, Pill("Copy") { [weak self] in self.map { $0.host.copy($0.picked) } }, Pill(name, hot: true) { [weak self] in self.map { $0.host.paste($0.picked) } }]
             if !host.pastes { views.remove(at: 2) }     // one Copy is enough
         }

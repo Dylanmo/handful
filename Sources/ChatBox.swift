@@ -36,7 +36,7 @@ class ChatBox {
     }
 
     /// Asks T3 to share its layout. The first time takes about two seconds, so this runs as soon as T3 comes to the front.
-    func wake(_ pid: pid_t) { guard Access.may(App.t3) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
+    func wake(_ pid: pid_t, _ bundle: String = App.t3) { guard Access.may(bundle) else { return }; work.async { AXUIElementSetAttributeValue(Self.root(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) } }
 
     private func look(_ pid: pid_t, _ seconds: Double, _ n: Int) -> Spot? {
         let a = Self.root(pid), start = Date(), end = start.addingTimeInterval(seconds)
@@ -66,6 +66,17 @@ class ChatBox {
     func find(_ pid: pid_t, seconds: Double, done: @escaping (Spot?) -> Void) {
         guard Access.may(App.t3) else { return done(nil) }
         let n = stop(); work.async { let s = self.look(pid, seconds, n); DispatchQueue.main.async { done(s) } }
+    }
+    /// Is the cursor in a message box? For the other chat apps that is all Handful needs to know: no names of their own parts, so an update of theirs breaks little.
+    func typing(_ pid: pid_t, _ bundle: String, seconds: Double = 2.5, done: @escaping (Bool) -> Void) {
+        guard Access.may(bundle) else { return done(false) }
+        let n = stop()
+        work.async {
+            let a = Self.root(pid), end = Date().addingTimeInterval(seconds); var ok = false
+            AXUIElementSetAttributeValue(a, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            repeat { ok = Self.cursor(a) != nil; if !ok { usleep(80_000) } } while !ok && Date() < end && self.on(n)
+            DispatchQueue.main.async { done(ok) }
+        }
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
     func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }

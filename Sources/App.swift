@@ -48,10 +48,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.tidy() }
         for s in Shortcut.allCases where !bind(s) { say("\(s.combo().label) is already used by another app") }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a.bundleIdentifier == Self.t3 { self?.chat.wake(a.processIdentifier) }
+            if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let b = a.bundleIdentifier, ChatApp.of(b) != nil { self?.chat.wake(a.processIdentifier, b) }
         }
         if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { chat.wake(a.processIdentifier) }
-        if !Access.may(Self.t3), !prefs.bool(forKey: "guided") { prefs.set(true, forKey: "guided"); showGuide() }     // once by itself, after that from the menu
+        if ChatApp.t3.here() != nil, !Access.may(Self.t3), !prefs.bool(forKey: "guided") { prefs.set(true, forKey: "guided"); showGuide() }     // once by itself, after that from the menu
         if !prefs.bool(forKey: "started"), Bundle.main.bundlePath.contains("/Applications/") {     // first start from Applications, not from the download: start with the Mac, so no screenshot is missed
             prefs.set(true, forKey: "started"); try? SMAppService.mainApp.register()
         }
@@ -83,7 +83,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         func add(_ t: String, _ a: Selector?, on: Bool? = nil, to n: NSMenu? = nil, tag: Int = 0) { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.tag = tag; if let on { i.state = on ? .on : .off } }
         add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Screenshot into the chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu)); add("Screenshot, then choose the chat   \(Shortcut.choose.combo().label)", #selector(chooseFromMenu))
         add("Keyboard shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
-        let may = Access.may(Self.t3); add(may ? "Adds to T3 for you" : "Let Handful add to T3…", may ? nil : #selector(allow), on: may)
+        // Only the chat apps on this Mac. Without the OK everything still works: it copies, and you press ⌘V.
+        for (n, c) in ChatApp.all.enumerated() { guard let b = c.here() else { continue }; let may = Access.may(b); add(may ? "Adds to \(c.name) for you" : "Let Handful add to \(c.name)…", may ? nil : #selector(allow), on: may, tag: n) }
         add("Open at login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         let look = NSMenu(); for (n, t) in ["Same as the Mac", "Light", "Dark"].enumerated() { add(t, #selector(setLook), on: prefs.integer(forKey: "look") == n, to: look, tag: n) }
         let l = m.addItem(withTitle: "Look", action: nil, keyEquivalent: ""); l.submenu = look
@@ -95,10 +96,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     @objc private func shootFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.shoot() } }
     @objc private func chooseFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.shoot(choose: true) } }
     @objc private func keysFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showKeys() } }
-    @objc private func allow() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showGuide() } }
+    @objc private func allow(_ i: NSMenuItem) { let b = ChatApp.all[i.tag].here(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showGuide(b ?? Self.t3) } }
     /// The steps for the macOS on this Mac.
-    func showGuide() {
-        if guide == nil { guide = GuideWindow(bundle: Self.t3, done: { [weak self] in if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { self?.chat.wake(a.processIdentifier) } }) }
+    func showGuide(_ bundle: String = App.t3) {
+        guide?.close()      // each app has its own steps
+        guide = GuideWindow(bundle: bundle, done: { [weak self] in if let a = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { self?.chat.wake(a.processIdentifier, bundle) } })
         guide?.show()
     }
     @objc private func showFolder() { NSWorkspace.shared.activateFileViewerSelecting([store.clipFolder]) }
@@ -131,8 +133,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: Strip
 
-    var targetName: String { target?.bundleIdentifier == Self.t3 ? "T3" : target?.localizedName ?? "this app" }
-    private var inT3: Bool { target?.bundleIdentifier == Self.t3 }
+    /// Can be swapped for a test, just like the rest.
+    var known: (NSRunningApplication?) -> ChatApp? = { ChatApp.of($0?.bundleIdentifier) }
+    var targetName: String { known(target)?.name ?? target?.localizedName ?? "this app" }
+    private var inT3: Bool { known(target) == .t3 }
     var pastes: Bool { may(target?.bundleIdentifier) }
     func toggle() { panel == nil ? open() : close() }
 
@@ -213,23 +217,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: What the strip asks for
 
-    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], chatty: inT3, cache: cache) }
-    /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit T3's limits.
-    static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], chatty: Bool, cache: URL) -> [URL] {
+    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], for: known(target), cache: cache) }
+    /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit the limits of that app.
+    static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], for app: ChatApp?, cache: URL) -> [URL] {
         let s = shots.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
-        return chatty ? Store.fitted(s, cache: cache) : s.map(\.url)
+        return app.map { Store.fitted(s, for: $0, cache: cache) } ?? s.map(\.url)
     }
     func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
     private func copy(_ shots: [Shot], _ why: String) {
-        let boxes = strip?.boxes ?? [:], chatty = inT3, cache = cache
+        let boxes = strip?.boxes ?? [:], app = known(target), cache = cache
         close()     // first, because a big picture with boxes needs a moment
         work.async {
-            let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
+            let urls = Self.files(shots, boxes, for: app, cache: cache)
             DispatchQueue.main.async {
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
-                self.say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+                self.say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").\(app?.note(shots.count) ?? "")")
             }
         }
     }
@@ -237,7 +241,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func addNewest() {
         close(); watcher.check(now: true); target = inFront()
         let list = store.recent(); guard let s = list.first else { say("No screenshots yet"); return }
-        if inT3 { return paste([s]) }
+        if inT3 || (t3App() == nil && known(target) != nil) { return paste([s]) }      // T3 not open: then the chat app you are in is the chat
         let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
         guard !shots.isEmpty else { return say("Nothing new since your last one") }
         bring(shots)
@@ -272,10 +276,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     /// On the clipboard to stay, because you paste it yourself once you are in the right chat. That paste is what marks it as used.
     private func offer(_ s: Shot) {
-        guard let t = t3App() else { copy([s], "T3 is not open. "); return }
+        guard let t = t3App() else { copy([s], hasT3() ? "T3 is not open. " : ""); return }
         let cache = cache
         work.async {
-            let urls = Self.files([s], [:], chatty: true, cache: cache)
+            let urls = Self.files([s], [:], for: .t3, cache: cache)
             DispatchQueue.main.async {
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
                 self.chat.raise(t) { ok in
@@ -287,8 +291,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
 
     /// Into the chat that is open in T3, wherever you are now.
+    var hasT3: () -> Bool = { ChatApp.t3.here() != nil }
     private func bring(_ shots: [Shot]) {
-        guard let t = t3App() else { copy(shots, "T3 is not open. "); return }
+        guard let t = t3App() else { return known(target).map { $0 != .t3 } ?? false ? paste(shots) : copy(shots, hasT3() ? "T3 is not open. " : "") }
         guard may(Self.t3) else { copy(shots); if !asked { asked = true; showGuide() }; return }
         chat.raise(t) { [weak self] ok in
             guard let self else { return }; guard ok else { return self.copy(shots, "T3 did not come to the front. ") }
@@ -304,15 +309,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         send(shots, to: target?.processIdentifier, targetName, chatty: inT3)
     }
     func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5, back: NSRunningApplication? = nil) {
-        let cache = cache, boxes = strip?.boxes ?? [:]
+        let cache = cache, boxes = strip?.boxes ?? [:], app: ChatApp? = chatty ? .t3 : known(target), bundle = target?.bundleIdentifier
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
-            let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty, seconds, back) }
+            let urls = Self.files(shots, boxes, for: app, cache: cache)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, app, bundle, seconds, back) }
         }
     }
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
-    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool, _ seconds: Double, _ back: NSRunningApplication?) {
+    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ app: ChatApp?, _ bundle: String?, _ seconds: Double, _ back: NSRunningApplication?) {
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
         func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(shots.count) copied. Press ⌘V to paste.") }
         var back = back
@@ -321,12 +326,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("T3 lost the front, once more"); return chat.raise(t) { $0 ? into() : yours("T3 did not stay in front. ") } }
             guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing"), clipboard still ours \(loan.has(turn))"); return yours() }
             chat.paste(into: pid) { ok in
-                self.store.markUsed(shots, app: name)
+                self.store.markUsed(shots, app: name); if ok, let n = app?.note(shots.count), !n.isEmpty { self.say(String(n.dropFirst())) }
                 guard ok else { self.chat.trace("not pasted: T3's Paste did not answer"); return yours() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }
-        func into() { if chatty, let pid { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } } else { press() } }
+        func into() {
+            guard let app, let pid else { return press() }
+            if app == .t3 { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } }
+            else { chat.typing(pid, bundle ?? "") { $0 ? press() : yours("Click in the message box first. ") } }      // never into nothing: the pictures stay on the clipboard
+        }
         into()
     }
     func dropped(_ shots: [Shot]) { store.markUsed(shots, app: targetName); close() }

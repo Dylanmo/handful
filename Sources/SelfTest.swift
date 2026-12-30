@@ -24,6 +24,8 @@ enum SelfTest {
         init(_ b: NSPasteboard) { board = b }
         override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; done(comes) }
         override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(true) }
+        var cursor = true
+        override func typing(_ pid: pid_t, _ bundle: String, seconds: Double, done: @escaping (Bool) -> Void) { done(cursor) }
         override func search(_ pid: pid_t, done: @escaping (Bool) -> Void) { searched += 1; done(opens) }
         override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { got.append((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.deletingPathExtension().lastPathComponent }); done(true) }
     }
@@ -240,7 +242,22 @@ enum SelfTest {
         picture9 = nil; let c10 = b3.changeCount; away.shoot(choose: true); spin(0.3); ok("⌥⇧X stopped with Esc: your clipboard is not touched", b3.changeCount == c10 && told.isEmpty && good.searched == 2)
         ok("a search field is not a message box", ChatBox.isSearch(kAXTextFieldRole) && ChatBox.isSearch(kAXComboBoxRole) && ChatBox.isSearch(kAXStaticTextRole) && !ChatBox.isSearch(kAXTextAreaRole) && !ChatBox.isSearch(nil))
         st3.markUsed(st3.recent(), app: "T3")
-        away.t3App = { nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []; b3.releaseGlobally()
+        away.t3App = { nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []
+
+        // 2b. The other chat apps
+        ok("knows the four apps, both ChatGPT apps, and not a browser", ChatApp.of("com.anthropic.claudefordesktop")?.name == "Claude" && ChatApp.of("com.openai.codex")?.name == "ChatGPT" && ChatApp.of("com.openai.chat")?.name == "ChatGPT" && ChatApp.of("com.google.GeminiMacOS")?.name == "Gemini" && ChatApp.of(App.t3) == .t3 && ChatApp.of("com.google.Chrome") == nil && ChatApp.of(nil) == nil)
+        let claude = ChatApp.all[1], gemini = ChatApp.all[3]
+        ok("offers only what is on this Mac", ChatApp.all[2].here { $0 == "com.openai.chat" } == "com.openai.chat" && gemini.here { _ in false } == nil)
+        ok("a picture of 11 MB goes to Claude as it is, and smaller to T3", { let u = file(tmp, "eleven.png", picture(2200, 2200, noise: true), age: 0, from: now), b = try! u.resourceValues(forKeys: [.fileSizeKey]).fileSize!, x = Shot(url: u, date: now, bytes: b, fromClipboard: false), c = tmp.appendingPathComponent("cache5"); return b > Limits.image && b < claude.image && App.files([x], [:], for: claude, cache: c) == [u] && App.files([x], [:], for: .t3, cache: c) != [u] && App.files([x], [:], for: nil, cache: c) == [u] }())
+        good.got = []; away.known = { _ in claude }; let n1 = st3.saveClipboard(png: picture(89, 60))!; away.addNewest(); settle(1)
+        ok("in Claude, without T3: ⌥⇧S puts the newest in Claude", good.got == [[name(n1)]] && told.isEmpty && st3.usedIn(st3.recent()[0]) == "Claude"); spin(1.7); good.got = []
+        good.cursor = false; let n2 = st3.saveClipboard(png: picture(88, 60))!; away.addNewest(); settle(1)
+        ok("no cursor in the message box: nothing is pasted, it stays on the clipboard and stays new", good.got.isEmpty && told == ["Click in the message box first. 1 copied. Press ⌘V to paste."] && onBoard() == [name(n2)] && st3.usedIn(st3.recent()[0]) == nil); told = []; good.cursor = true
+        away.may = { _ in false }; away.addNewest(); settle(1)
+        ok("without the OK: it copies, and no window about permissions", good.got.isEmpty && told == ["1 copied. Press ⌘V to paste it."] && onBoard() == [name(n2)] && away.guide == nil); told = []
+        away.known = { _ in nil }; away.hasT3 = { false }; let n3 = st3.saveClipboard(png: picture(87, 60))!; away.addNewest(); settle(1)
+        ok("never had T3: its name is not used", told == ["1 copied. Press ⌘V to paste it."] && onBoard() == [name(n3)]); told = []
+        ok("says it when Gemini may not take them all", gemini.note(10) == "" && gemini.note(11) == " Gemini may take only 10 at a time." && ChatApp.all[2].note(50) == ""); b3.releaseGlobally()
 
         // 3. Boxes with a number
         let area = NSRect(x: 10, y: 10, width: 400, height: 200)
@@ -255,14 +272,14 @@ enum SelfTest {
         ok("without a box it only says how", pills(pv).isEmpty); drag(NSPoint(x: 0.25, y: 0.25), NSPoint(x: 0.5, y: 0.5)); drag(NSPoint(x: 0.9, y: 0.9), NSPoint(x: 0.7, y: 0.6)); drag(NSPoint(x: 0.1, y: 0.1), NSPoint(x: 0.1, y: 0.1))
         ok("dragging draws boxes, and picks the picture", s.boxes[page]?.count == 2 && s.picked == [pic] && pills(pv) == ["Add with 2 boxes ↩"] && cards(s)[0].boxes.count == 2)
         key(51); ok("⌫ takes the last box, not your pick", s.boxes[page]?.count == 1 && s.picked == [pic] && pills(pv) == ["Add with 1 box ↩"]); s.toggle(other); ok("more pictures picked: the button counts those", pills(s).contains("Add 2 ↩")); s.toggle(other)
-        key(36); ok("Return adds it", host.log.last == "paste page"); let cache4 = tmp.appendingPathComponent("cache4"), sent = App.files([pic, other], s.boxes, chatty: true, cache: cache4)
+        key(36); ok("Return adds it", host.log.last == "paste page"); let cache4 = tmp.appendingPathComponent("cache4"), sent = App.files([pic, other], s.boxes, for: .t3, cache: cache4)
         ok("a copy with the box goes in, the other one as it is", sent.map(\.lastPathComponent) == ["page (1 box).png", "1.png"] && Thumbs.pixels(sent[0]) == NSSize(width: 1200, height: 800)); ok("your screenshot itself did not change", (try! Data(contentsOf: page)) == before3)
         let seen = NSBitmapImageRep(data: try! Data(contentsOf: sent[0]))!, clean = NSBitmapImageRep(data: before3)!
         func red(_ r: NSBitmapImageRep, _ x: Int, _ y: Int) -> Bool { r.colorAt(x: x, y: y).map { $0.redComponent > 0.85 && $0.greenComponent < 0.45 && $0.blueComponent < 0.45 } ?? false }
         ok("the box is where you drew it", red(seen, 450, 200) && red(seen, 300, 300) && red(seen, 600, 300) && !red(seen, 450, 300) && !red(clean, 450, 200) && red(seen, 303, 180))
-        let huge = file(tmp, "huge.png", picture(2100, 2100, noise: true), age: 0, from: now), hs = Shot(url: huge, date: now, bytes: try! huge.resourceValues(forKeys: [.fileSizeKey]).fileSize!, fromClipboard: false), hb = App.files([hs], [huge: [CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3)]], chatty: true, cache: cache4)
+        let huge = file(tmp, "huge.png", picture(2100, 2100, noise: true), age: 0, from: now), hs = Shot(url: huge, date: now, bytes: try! huge.resourceValues(forKeys: [.fileSizeKey]).fileSize!, fromClipboard: false), hb = App.files([hs], [huge: [CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3)]], for: .t3, cache: cache4)
         ok("a big one with a box still fits T3", (try! hb[0].resourceValues(forKeys: [.fileSizeKey]).fileSize!) <= Limits.image && hb[0] != huge)
-        key(51); key(51); ok("no box left: ⌫ in the big picture still keeps your pick", s.picked == [pic] && s.boxes[page] == [] && App.files([pic], s.boxes, chatty: true, cache: cache4) == [page]); key(53); key(51); ok("outside it ⌫ starts over", s.picked.isEmpty && s.boxes.isEmpty)
+        key(51); key(51); ok("no box left: ⌫ in the big picture still keeps your pick", s.picked == [pic] && s.boxes[page] == [] && App.files([pic], s.boxes, for: .t3, cache: cache4) == [page]); key(53); key(51); ok("outside it ⌫ starts over", s.picked.isEmpty && s.boxes.isEmpty)
         s.show(shots, now: now); s.clear()
 
         // Shapes
@@ -299,6 +316,7 @@ enum SelfTest {
         ok("macOS 15 and 26: Accessibility", [v(15, 4), v(26, 6)].allSatisfy { Access.era($0) == .classic } && Access.steps(.classic)[1].contains("Accessibility"))
         ok("macOS 27.0 to 27.2: Device Control and Data Access", [v(27, 0), v(27, 2)].allSatisfy { Access.era($0) == .device } && Access.steps(.device)[1].contains("Device Control and Data Access"))
         ok("macOS 27.3 and later: System & App Protection Override", [v(27, 3), v(27, 10), v(28, 0)].allSatisfy { Access.era($0) == .perApp } && Access.steps(.perApp)[1].contains("System & App Protection Override"))
+        ok("the steps name the app they are for", Access.steps(.perApp, ChatApp.all[1]).joined().contains("Choose Claude") && !Access.steps(.perApp, ChatApp.all[1]).joined().contains("T3") && !Access.why(.perApp, ChatApp.all[1]).contains("T3") && Access.steps(.perApp).joined().contains("Choose T3 Code"))
         var yes = false; let gw = GuideWindow(bundle: App.t3, may: { yes }); ok("the guide starts with: not allowed", !gw.allowed); yes = true; gw.look(); ok("and sees the OK by itself", gw.allowed)
 
         // Place on a full screen T3 (2560 x 1440) and near an edge
@@ -330,13 +348,15 @@ enum SelfTest {
             save(strip(1016), "open-\(d)", dark: dark)
             let p = strip(1016); p.toggle(shots[3]); p.toggle(shots[2]); p.toggle(shots[7]); save(p, "picked-\(d)", dark: dark)
             let n = strip(480); n.toggle(shots[1]); save(n, "narrow-\(d)", dark: dark)
-            host.targetName = "Mail"; let m = strip(692, docked: false); m.toggle(shots[0]); save(m, "mail-\(d)", dark: dark); host.targetName = "T3"
+            host.targetName = "Mail"; let m = strip(692, docked: false); m.toggle(shots[0]); save(m, "mail-\(d)", dark: dark)
+            for (n, may) in [("Claude", true), ("ChatGPT", true), ("Gemini", true), ("Safari", false)] { host.targetName = n; host.pastes = may; let c = strip(692, docked: false); save(c, "\(n)-open-\(d)", dark: dark); [2, 1, 0].forEach { c.toggle(shots[$0]) }; save(c, "\(n)-picked-\(d)", dark: dark) }; host.targetName = "T3"; host.pastes = true
             let l = strip(1016); l.look(at: shots[0]); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark)
             l.mark(shots[0], CGRect(x: 0.2, y: 0.3, width: 0.25, height: 0.2)); l.mark(shots[0], CGRect(x: 0.6, y: 0.02, width: 0.3, height: 0.3)); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "boxes-\(d)", dark: dark); save(l, "boxes-strip-\(d)", dark: dark)
             for (n, e, ver) in [("26", Access.Era.classic, OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 0)), ("272", .device, OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)), ("273", .perApp, OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))] {
                 let g = GuideWindow(bundle: App.t3, era: e, version: ver, may: { dark }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded()
                 let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide\(n)-\(d).png"))
             }
+            do { let g = GuideWindow(bundle: "com.anthropic.claudefordesktop", era: .perApp, version: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0), may: { false }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded(); let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide-claude-\(d).png")) }
             let k = KeysWindow(changed: { _, _ in true }, pause: { _ in }); k.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = k.contentView!; v.layoutSubtreeIfNeeded()
             let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("keys-\(d).png"))
         }
