@@ -8,7 +8,8 @@ import CoreAudio
 // Run only when nobody uses the Mac or speaks to it, and T3 is in front. It borrows mouse, keys and clipboard for about 25 seconds.
 setbuf(stdout, nil)
 var bad = 0
-func ok(_ n: String, _ c: Bool, _ more: String = "") { print((c ? "PASS " : "FAIL ") + n + (more.isEmpty ? "" : "  [\(more)]")); if !c { bad += 1 } }
+func ok(_ n: String, _ c: Bool, _ more: String = "") { print((c ? "PASS " : "FAIL ") + n + (more.isEmpty ? "" : "  [\(more)]")); if !c { bad += 1; print("      \(lost()), load \(load()), keys that Handful saw \(arrived().suffix(4))") } }
+func load() -> Int { var l = [0.0]; getloadavg(&l, 1); return Int(l[0]) }
 var windowed = false     // with a window of its own this test has to answer macOS like any other app
 func spin(_ s: Double) { let end = Date().addingTimeInterval(s); if !windowed { return RunLoop.main.run(until: end) }; while let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) } }
 func until(_ s: Double, _ c: () -> Bool) -> Double? { let t = Date(); while Date().timeIntervalSince(t) < s { if c() { return Date().timeIntervalSince(t) }; spin(0.04) }; return nil }
@@ -50,7 +51,11 @@ func removers() -> [AXUIElement] {
 }
 func tidyChat() { for _ in 0..<6 { let r = removers(); if r.isEmpty { return }; AXUIElementPerformAction(r[0], kAXPressAction as CFString); spin(0.35) } }
 func calm() { if micBusy() { print("a microphone came on, stopped here"); bad += 1; tidyChat(); finish() } }
-func key(_ c: Int, _ f: CGEventFlags = []) { calm(); for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap) } }
+func key(_ c: Int, _ f: CGEventFlags = []) { calm(); for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.setIntegerValueField(.eventSourceUserData, value: mark); e?.post(tap: .cghidEventTap) }; pressed += 1; keyAt = Date() }
+/// Every key of this test carries a mark, so the Mac can tell us whether it got through. A key that somebody else presses has no mark and is not looked at.
+let mark: Int64 = 0x48414E44; var pressed = 0, passed = 0, keyAt = Date()
+/// Said with a failure: was the key lost before Handful could see it?
+func lost() -> String { spin(0.2); return pressed == passed ? "the Mac passed all \(pressed) keys on" : "LOST KEY: the Mac passed on \(passed) of \(pressed) keys" }
 let top = NSScreen.screens[0].frame.maxY, mouse = NSEvent.mouseLocation
 func click(_ p: CGPoint, _ n: Int) { calm(); CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); spin(0.12)
     for k in 1...n { for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left); e?.setIntegerValueField(.mouseEventClickState, value: Int64(k)); e?.post(tap: .cghidEventTap) }; spin(0.06) } }
@@ -82,7 +87,7 @@ func arrived() -> [String] { ((try? String(contentsOf: tmp.appendingPathComponen
 /// Two pairs of eyes on Esc: one before every key filter on this Mac, one after all of them. Other keys are not looked at.
 var early = 0, late = 0
 func eye(_ place: CGEventTapPlacement, _ tap: CGEventTapLocation, _ c: @escaping CGEventTapCallBack) { if let t = CGEvent.tapCreate(tap: tap, place: place, options: .listenOnly, eventsOfInterest: 1 << CGEventType.keyDown.rawValue, callback: c, userInfo: nil) { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, t, 0), .commonModes); CGEvent.tapEnable(tap: t, enable: true) } else { print("      no tap") } }
-eye(.headInsertEventTap, .cghidEventTap) { _, _, e, _ in if e.getIntegerValueField(.keyboardEventKeycode) == 53 { early += 1 }; return Unmanaged.passUnretained(e) }
+eye(.headInsertEventTap, .cghidEventTap) { _, _, e, _ in if e.getIntegerValueField(.eventSourceUserData) == mark { passed += 1 }; if e.getIntegerValueField(.keyboardEventKeycode) == 53 { early += 1 }; return Unmanaged.passUnretained(e) }
 eye(.tailAppendEventTap, .cgAnnotatedSessionEventTap) { _, _, e, _ in if e.getIntegerValueField(.keyboardEventKeycode) == 53 { late += 1 }; return Unmanaged.passUnretained(e) }
 /// Esc only while the strip is there: in T3 itself it could stop a running answer.
 func esc() { if strip() != nil, inFront() { key(kVK_Escape) } }
