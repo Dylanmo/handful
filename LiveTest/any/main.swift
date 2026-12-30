@@ -72,11 +72,16 @@ func webTest(_ out: String, _ copy: String) -> Never {
     func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANSI_KeypadEnter else { fatalError("never Return") }; calm(); guard inFront() else { print("      the test browser is not in front, key left out"); bad += 1; return }
         for d in [true, false] { let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .combinedSessionState), virtualKey: CGKeyCode(c), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap) } }
 
-    let how = NSWorkspace.OpenConfiguration(); how.activates = true; how.createsNewApplicationInstance = true
-    how.arguments = ["--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--password-store=basic", "--force-renderer-accessibility", "--lang=en-GB", "--window-size=1440,900", "--window-position=40,40", "https://gemini.google.com/app", page.absoluteString]      // two tabs
-    calm(); NSWorkspace.shared.openApplication(at: app, configuration: how) { a, _ in DispatchQueue.main.async { chat = a } }
-    let up = until(25, inFront); ok("Chrome for Testing comes to the front", up != nil, ms(up)); if up == nil { finish() }
-    let root = AXUIElementCreateApplication(chat!.processIdentifier); AXUIElementSetMessagingTimeout(root, 2)
+    var root: AXUIElement!
+    /// A browser of its own for each of the two pages, so the page that is tested is the one in front.
+    func start(_ url: String, _ n: Int) {
+        if let c = chat { kill(c.processIdentifier, SIGTERM); _ = until(8) { c.isTerminated }; chat = nil }
+        let how = NSWorkspace.OpenConfiguration(); how.activates = true; how.createsNewApplicationInstance = true
+        how.arguments = ["--user-data-dir=\(profile.path)-\(n)", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--password-store=basic", "--force-renderer-accessibility", "--lang=en-GB", "--window-size=1440,900", "--window-position=40,40", url]
+        calm(); NSWorkspace.shared.openApplication(at: app, configuration: how) { a, _ in DispatchQueue.main.async { chat = a } }
+        let up = until(25, inFront); ok("Chrome for Testing comes to the front", up != nil, ms(up)); if up == nil { finish() }
+        root = AXUIElementCreateApplication(chat!.processIdentifier); AXUIElementSetMessagingTimeout(root, 2)
+    }
     func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
     func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
     func box() -> AXUIElement? { guard let f = get(root, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement; return ChatBox.stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e).size) ? e : nil }
@@ -92,9 +97,10 @@ func webTest(_ out: String, _ copy: String) -> Never {
     func compare(_ n: String, _ s: CGRect, _ b: CGRect) { let c = s.intersection(b); print("      \(n): strip \(Int(s.width))x\(Int(s.height)) at \(Int(s.minX)),\(Int(s.minY)); typing area \(Int(b.width))x\(Int(b.height)) at \(Int(b.minX)),\(Int(b.minY)); \(c.isNull ? "the strip does not cover it, \(Int(s.minY - b.maxY)) points between them" : "THE STRIP COVERS \(Int(c.height)) of its \(Int(b.height)) points")") }
 
     // 1. A new chat on the real site
+    start("https://gemini.google.com/app", 1)
     let ready = until(30) { box() != nil && title().contains("Gemini") }
     ok("gemini.google.com, signed out: a new chat opens with the cursor in its message box", ready != nil, ms(ready))
-    openCopy(); _ = until(6) { copyPid = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(path: copy)?.bundleIdentifier ?? "").first?.processIdentifier ?? 0; return copyPid != 0 }; ok("the test copy runs", copyPid != 0); if copyPid == 0 { finish() }; spin(1)
+    openCopy(); _ = until(6) { copyPid = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(path: copy)?.bundleIdentifier ?? "").first { $0.bundleURL?.standardizedFileURL.path == URL(fileURLWithPath: copy).standardizedFileURL.path }?.processIdentifier ?? 0; return copyPid != 0 }      // other checkouts have a test copy with the same id; ok("the test copy runs", copyPid != 0); if copyPid == 0 { finish() }; spin(1)
     if ready != nil, let b = box() {
         spin(2); let at = frame(b)
         if let s = showStrip("gemini") {
@@ -109,7 +115,7 @@ func webTest(_ out: String, _ copy: String) -> Never {
     } else { print("      no message box (a question first, or another screen?): nothing pressed on that page") }
 
     // 2. A page of our own with the box at the bottom, as in a chat that has begun: what arrives
-    key(kVK_ANSI_2, .maskCommand)
+    start(page.absoluteString, 2)
     let there = until(15) { title().hasPrefix("hf:ready") && box() != nil && inFront() }; ok("our own chat page is there, with the cursor in its box", there != nil, ms(there)); if there == nil { finish() }; spin(1)
     let at = frame(box()!)
     func got() -> (kind: String, names: [String])? { let p = title().components(separatedBy: ":"); return p.count > 4 && p[0] == "hf" && p[1] != "ready" ? (p[1], p[3].components(separatedBy: "|")) : nil }
