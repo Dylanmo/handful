@@ -70,6 +70,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if CommandLine.arguments.contains("--show") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.open() } }
     }
 
+    func applicationWillTerminate(_ n: Notification) { chat.stop(); chat.giveBack() }
+
     // MARK: Shortcuts
 
     @discardableResult
@@ -230,7 +232,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: What the strip asks for
 
-    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], for: fits, cache: cache) }
+    /// For dragging: one file for each picture, never parts, because the drag shows one card for each.
+    func files(for shots: [Shot]) -> [URL] { var a = fits; a?.cuts = false; return Self.files(shots, strip?.boxes ?? [:], for: a, cache: cache) }
     /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit the limits of that app.
     static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], for app: ChatApp?, cache: URL) -> [URL] {
         let s = shots.filter { FileManager.default.fileExists(atPath: $0.url.path) }.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
@@ -249,7 +252,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             DispatchQueue.main.async {
                 guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }      // your clipboard stays as it is
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
-                self.say("\(why)\(urls.count) copied. Press ⌘V to paste \(urls.count == 1 ? "it" : "them").\(app?.note(urls.count) ?? "")")
+                self.say("\(why)\(urls.count) copied. Press ⌘V to paste \(urls.count == 1 ? "it" : "them").\(urls.count > shots.count ? " A long picture is in parts." : "")\(app?.note(urls.count) ?? "")")
             }
         }
     }

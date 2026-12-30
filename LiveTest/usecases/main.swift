@@ -56,9 +56,24 @@ if on(1) { for c in chats { let r = Rig("kinds-\(c.name)", in: c), p = SelfTest.
         for (t, e) in [(UTType.png, "png"), (.jpeg, "jpg"), (.heic, "heic"), (.webP, "webp")] { if let d = encoded(p, t) { r.shot("k.\(e)", d); n.append("k.\(e)") } else { print("      this Mac cannot write \(e)") } }
         r.copy(n); let e = r.files.map { $0.pathExtension.lowercased() }; ok("\(c.name): a heic screenshot goes in as something it can read", r.files.count == n.count && !e.contains("heic") && r.files.allSatisfy(readable), e.joined(separator: " ")); r.end() } }
 
-// 4. A web page of 30,000 pixels high. Claude says no above 8000
+// 4. A web page of 30,000 pixels high. Claude says no above 8000, so it goes in parts
 if on(1) { let r = Rig("tall", in: claude); r.shot("tall.png", SelfTest.picture(900, 30000, text: "t")); r.shot("wide.png", SelfTest.picture(12000, 700, text: "w"), age: 9); r.copy(["tall.png", "wide.png"])
-    let px = r.files.compactMap(Thumbs.pixels); note("Claude: nothing above 8000 pixels", px.count == 2 && px.allSatisfy { max($0.width, $0.height) <= 8000 }, px.map { "\(Int($0.width))x\(Int($0.height))" }.joined(separator: " ")); r.end() }
+    let px = r.files.compactMap(Thumbs.pixels); ok("Claude: nothing above 8000 pixels", px.count == 18 && px.allSatisfy { max($0.width, $0.height) <= 8000 }, px.map { "\(Int($0.width))x\(Int($0.height))" }.joined(separator: " ")); r.end() }
+
+// 4b. Claude: a long page goes in parts that can still be read, in order, with nothing missing
+if on(1) { func px(_ u: [URL]) -> [NSSize] { u.compactMap(Thumbs.pixels) }
+    for (w, h, n) in [(900, 30000, 13), (12000, 700, 5), (1179, 7000, 3), (2880, 15000, 7)] { let c = Parts.cuts(w, h), long = max(w, h)
+        ok("parts of \(w)x\(h): \(n), no gap, none above 2576 pixels", c.map { c in c.starts.count == n && c.length <= 2576 && c.starts[0] == 0 && c.starts.last! + c.length == long && zip(c.starts, c.starts.dropFirst()).allSatisfy { $1 - $0 <= c.length - Parts.overlap } } == true, c.map { "\($0.starts.count) of \($0.length)" } ?? "not cut") }
+    ok("ordinary screenshots are not cut", [(3840, 2160), (5120, 2880), (1179, 2556), (5120, 1440), (900, 4000), (9000, 6000), (900, 5200)].allSatisfy { Parts.cuts($0.0, $0.1) == nil })
+    let tiny = Parts.cuts(900, 200_000)!; ok("an endless page: never a part above 8000", tiny.length <= 8000 && tiny.starts.last! + tiny.length == 200_000, "\(tiny.starts.count) of \(tiny.length)")
+    let r = Rig("parts", in: claude); r.shot("a.png", SelfTest.picture(700, 400, text: "a"), age: 30); r.shot("page.png", SelfTest.picture(900, 9000, text: "p"), age: 20); r.shot("b.png", SelfTest.picture(700, 401, text: "b"), age: 10)
+    r.copy(["a.png", "page.png", "b.png"]); ok("Claude: the parts stand where the page was picked", r.files.map(\.lastPathComponent) == ["a.png", "page (part 1 of 4).png", "page (part 2 of 4).png", "page (part 3 of 4).png", "page (part 4 of 4).png", "b.png"] && r.files.allSatisfy(readable), r.files.map(\.lastPathComponent).joined(separator: " | ")); ok("and it says why there are more", r.said.first?.contains("A long picture is in parts.") == true, r.said.first ?? ""); r.end()
+    for c in [chatgpt, gemini, ChatApp.t3] { let r = Rig("whole-\(c.name)", in: c); r.shot("page.png", SelfTest.picture(900, 9000, text: "p")); r.copy(["page.png"]); ok("\(c.name): the page goes whole, as before", r.files.map(\.lastPathComponent) == ["page.png"]); r.end() }
+    let many = Rig("parts-full", in: claude); for i in 1...18 { many.shot("f\(i).png", SelfTest.picture(100 + i, 90), age: Double(i)) }; many.shot("page.png", SelfTest.picture(900, 30000, text: "p"), age: 30)
+    many.copy((1...18).map { "f\($0).png" } + ["page.png"]); ok("18 pictures and a page: not cut, so nothing falls off Claude's 20", many.files.count == 19, "\(many.files.count)"); many.end()
+    let boxed = Rig("parts-box", in: claude); boxed.shot("page.png", SelfTest.picture(900, 9000, text: "p")); boxed.app.open(); let s = boxed.app.strip!; s.mark(s.all[0], CGRect(x: 0.1, y: 0.9, width: 0.8, height: 0.05)); boxed.said = []; boxed.app.paste(s.picked); until(10) { !boxed.said.isEmpty }
+    ok("a page with a box: cut after the box is drawn", boxed.files.count == 4 && px(boxed.files).allSatisfy { $0.width == 900 }, boxed.files.map(\.lastPathComponent).last ?? "nothing")
+    let dragged = boxed.app.files(for: [boxed.store.recent()[0]]); ok("dragging gives one file for one card", dragged.count == 1, "\(dragged.count)"); boxed.end() }
 
 // 5. Thrown away, or not finished, while the strip is open
 if on(2) { let r = Rig("gone", in: claude); for i in 1...3 { r.shot("g\(i).png", SelfTest.picture(210 + i, 120), age: Double(i)) }
