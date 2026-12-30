@@ -13,6 +13,7 @@ LOCK=/tmp/handful-screen.lock   # one test at a time for the whole Mac, also fro
 take() { mkdir $LOCK 2>/dev/null && echo $$ > $LOCK/pid && return 0; local p=$(cat $LOCK/pid 2>/dev/null); [[ -n "$p" ]] && ! kill -0 $p 2>/dev/null && rm -r $LOCK; return 1 }
 trap '[[ "$(cat $LOCK/pid 2>/dev/null)" == $$ ]] && rm -r $LOCK' EXIT; trap 'exit 1' INT TERM
 for i in {1..3000}; do
+  [[ -n "$UNTIL" ]] && (( $(date +%s) > UNTIL )) && break      # so that a time limit never ends a test halfway
   if [ $(idle) -ge $Q ] && front && ! locked && ! busy && build/livetest --mic >/dev/null && take; then
     if allowed; then echo "== $(date +%T)"; pkill -f "Applications/Handful.app/Contents/MacOS/Handful"; sleep 0.5; build/livetest "$O" "$A" ${@:3}; K=$?; sleep 0.5; open -g "$REAL"; exit $K; fi
     sleep 5
