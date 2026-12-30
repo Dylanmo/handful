@@ -24,7 +24,7 @@ if let i = args.firstIndex(of: "--demo"), args.count > i + 1 {
     delegate = App(store: Store(savedFolder: d.appendingPathComponent("saved"), base: d.appendingPathComponent("base"), defaults: p), prefs: p, cache: d.appendingPathComponent("cache"))
     let story = d.appendingPathComponent("said.txt"); var told = ""      // what it says and how it went, for the test
     func note(_ s: String) { DispatchQueue.main.async { told += s + "\n"; try? told.write(to: story, atomically: true, encoding: .utf8) } }
-    delegate.onSay = { note("says: " + $0) }; delegate.chat.trace = note
+    if !args.contains("--try") { delegate.onSay = { note("says: " + $0) } }; delegate.chat.trace = note      // --try is for a person: the messages stay on the screen
 }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
