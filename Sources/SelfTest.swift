@@ -218,7 +218,14 @@ enum SelfTest {
         spin(1.7); ok("your clipboard is back after that", b3.string(forType: .string) == "mine")
         away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["Nothing new since your last one"] && good.raised == 1); told = []; good.got = []
         let f4 = st3.saveClipboard(png: picture(92, 60))!; good.comes = false; away.addNewest(); settle(1); ok("T3 does not come: the picture is copied", told == ["T3 did not come to the front. 1 copied. Press ⌘V to paste it."] && good.got.isEmpty && st3.usedIn(st3.recent()[0]) == nil); told = []; good.comes = true
-        away.t3App = { nil }; away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(f4)]); told = []; b3.releaseGlobally()
+        // One key: a screenshot straight into the chat
+        var asked2: [Bool] = [], shotsTaken = 0, picture9: Data? = picture(93, 60); away.askShoot = { asked2.append($0) }; away.mayShoot = { false }; away.capture = { to, done in shotsTaken += 1; if let p = picture9 { try! p.write(to: to) }; done() }
+        away.shoot(); away.shoot(); ok("without the OK: macOS asks first, after that the right page opens, and nothing is taken", asked2 == [false, true] && shotsTaken == 0 && told.count == 2); told = []; good.got = []; let raisedBefore = good.raised
+        away.mayShoot = { true }; b3.clearContents(); b3.setString("mine", forType: .string); away.watcher.ignoreCurrent(); away.shoot(); settle(1); let first9 = st3.recent()[0]
+        ok("⌥X: the new screenshot goes straight into the chat, only that one", good.got == [[name(first9.url)]] && good.raised == raisedBefore + 1 && told.isEmpty && (try! Data(contentsOf: first9.url)) == picture9 && st3.usedIn(first9) == "T3"); spin(1.7); ok("and your clipboard stays yours", b3.string(forType: .string) == "mine")
+        picture9 = nil; let many = st3.recent().count; away.shoot(); spin(0.3); ok("stopped with Esc: nothing happens", good.got.count == 1 && told.isEmpty && st3.recent().count == many)
+        ok("no letter from the strip is used with Option alone", !Strip.letters.contains { Combo(key: Int($0.0), mods: Combo.shoot.mods) == .shoot }); told = []; good.got = []
+        away.t3App = { nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []; b3.releaseGlobally()
 
         // 3. Boxes with a number
         let area = NSRect(x: 10, y: 10, width: 400, height: 200)
@@ -267,7 +274,7 @@ enum SelfTest {
         func ev(_ c: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)! }
         ok("⌥S and ⌥⇧S read right", Combo.open.label == "⌥S" && Combo.newest.label == "⌥⇧S"); ok("a bare letter is refused, a function key is fine", Combo(ev(1, [])) == nil && Combo(ev(1, .shift)) == nil && Combo(ev(96, []))?.label == "F5")
         Shortcut.open.save(Combo(key: 5, mods: 256), defs); ok("a changed shortcut is remembered", Shortcut.open.combo(defs).label == "⌘G" && Shortcut.newest.combo(defs) == .newest); Shortcut.open.save(nil, defs); ok("and goes back to normal", Shortcut.open.combo(defs) == .open)
-        let hk = HotKeys(); ok("macOS accepts ⌥S and ⌥⇧S", hk.set(1, .open) {} && hk.set(2, .newest) {}); hk.drop(1); hk.drop(2)
+        let hk = HotKeys(); ok("macOS accepts ⌥S, ⌥⇧S and ⌥X", hk.set(1, .open) {} && hk.set(2, .newest) {} && hk.set(3, .shoot) {}); hk.drop(1); hk.drop(2); hk.drop(3)
         var asked: [Combo?] = [], paused = false; let kw = KeysWindow(changed: { asked.append($1); return true }, pause: { paused = $0 })
         func button(_ v: NSView, _ t: Int) -> NSButton? { (v as? NSButton).flatMap { $0.tag == t ? $0 : nil } ?? v.subviews.lazy.compactMap { button($0, t) }.first }
         button(kw.contentView!, 1)?.performClick(nil); ok("recording lets go of the old keys first", paused); kw.take(ev(1, [])); ok("and waits for a good one", paused && asked.isEmpty); kw.take(ev(5, [.command, .option])); ok("then takes it", !paused && asked == [Combo(key: 5, mods: 256 | 2048)])

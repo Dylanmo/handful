@@ -178,6 +178,16 @@ if inFront() {
     }
     from("T3 behind it", shots: 2) {}
     if !full { from("T3 hidden", shots: 1) { t3.hide() }; from("T3 in the Dock", shots: 1) { AXUIElementSetAttributeValue(page, kAXMinimizedAttribute as CFString, kCFBooleanTrue) } }
+    // 11. ⌥X: one key, drag an area, and it is in the chat. The area is inside the window of this test
+    if (try? String(contentsOfFile: "build/status.txt", encoding: .utf8))?.contains("may take a screenshot: true") != true { print("SKIP ⌥X: macOS has no OK for it yet") }
+    else if inFront() {
+        w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true); _ = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; spin(0.3)
+        let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []); key(kVK_ANSI_X, .maskAlternate); spin(1.2)
+        drag(CGPoint(x: 260, y: top - 400), CGPoint(x: 560, y: top - 260)); let s = until(4) { caught() == before.count + 1 }; ok("⌥X and a drag take the screenshot", s != nil, ms(s))
+        if s == nil { sh("/usr/bin/pkill", ["-P", "\(pid)", "screencapture"]) }
+        also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; let t = until(6) { removers().count >= 1 }
+        ok("and it goes straight into the chat, with T3 in front", inFront() && removers().count == 1, ms(t)); spin(1.8); if !inFront() { t3.activate(); _ = until(2, inFront) }; tidyChat(); ok("and is removed again", removers().isEmpty)
+    }
     w.orderOut(nil); windowed = false; me.setActivationPolicy(.accessory)
 }
 Paster.restore(clip)

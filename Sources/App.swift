@@ -61,7 +61,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     // MARK: Shortcuts
 
     @discardableResult
-    private func bind(_ s: Shortcut) -> Bool { hot.set(s.rawValue, s.combo()) { [weak self] in s == .open ? self?.toggle() : self?.addNewest() } }
+    private func bind(_ s: Shortcut) -> Bool { hot.set(s.rawValue, s.combo()) { [weak self] in switch s { case .open: self?.toggle(); case .newest: self?.addNewest(); case .shoot: self?.shoot() } } }
     /// Tries the new keys. If macOS refuses them, the old ones come back.
     private func change(_ s: Shortcut, _ c: Combo?) -> Bool {
         let old = s.combo(); s.save(c); if bind(s) { return true }
@@ -81,7 +81,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         func add(_ t: String, _ a: Selector?, on: Bool? = nil, to n: NSMenu? = nil, tag: Int = 0) { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.tag = tag; if let on { i.state = on ? .on : .off } }
-        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu))
+        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Screenshot into the chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu))
         add("Keyboard shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
         let may = Access.may(Self.t3); add(may ? "Adds to T3 for you" : "Let Handful add to T3…", may ? nil : #selector(allow), on: may)
         add("Open at login", #selector(login), on: SMAppService.mainApp.status == .enabled)
@@ -92,6 +92,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     @objc private func openFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.open() } }
     @objc private func newestFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.addNewest() } }
+    @objc private func shootFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.shoot() } }
     @objc private func keysFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showKeys() } }
     @objc private func allow() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.showGuide() } }
     /// The steps for the macOS on this Mac.
@@ -238,6 +239,38 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         if inT3 { return paste([s]) }
         let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
         guard !shots.isEmpty else { return say("Nothing new since your last one") }
+        bring(shots)
+    }
+
+    // MARK: One key: take a screenshot, straight into the chat
+
+    var mayShoot: () -> Bool = Access.mayShoot
+    /// Asks macOS once. A second try without the OK opens the right page.
+    var askShoot: (Bool) -> Void = { again in if again { NSWorkspace.shared.open(Access.screenSettings) } else { CGRequestScreenCaptureAccess() } }
+    /// The Mac's own screenshot tool: drag an area, or press Space for a whole window. No file means the user stopped it.
+    var capture: (URL, @escaping () -> Void) -> Void = { to, done in
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-i", to.path]
+        p.terminationHandler = { _ in DispatchQueue.main.async(execute: done) }; if (try? p.run()) == nil { done() }
+    }
+    private var shooting = false
+    func shoot() {
+        guard !shooting else { return }
+        close(); watcher.check(now: true); target = inFront()
+        guard mayShoot() else {
+            let again = prefs.bool(forKey: "askedShoot"); prefs.set(true, forKey: "askedShoot"); askShoot(again)
+            return say(again ? "Switch on Handful on this page, then press \(Shortcut.shoot.combo(prefs).label) again" : "macOS asks once if Handful may take screenshots")
+        }
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent("handful-\(UUID().uuidString).png"); shooting = true
+        capture(to) { [weak self] in
+            guard let self else { return }; self.shooting = false; defer { try? FileManager.default.removeItem(at: to) }
+            guard let png = try? Data(contentsOf: to), !png.isEmpty else { return }
+            guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("The screenshot could not be saved") }
+            self.fresh(); self.bring([s])
+        }
+    }
+
+    /// Into the chat that is open in T3, wherever you are now.
+    private func bring(_ shots: [Shot]) {
         guard let t = t3App() else { copy(shots, "T3 is not open. "); return }
         guard may(Self.t3) else { copy(shots); if !asked { asked = true; showGuide() }; return }
         chat.raise(t) { [weak self] ok in

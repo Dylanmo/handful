@@ -3,12 +3,13 @@ import ServiceManagement
 let args = CommandLine.arguments
 if args.contains("--selftest") { SelfTest.run() }
 if let i = args.firstIndex(of: "--render"), args.count > i + 1 { SelfTest.render(to: args[i + 1]) }
+if args.contains("--may-shoot") { exit(CGPreflightScreenCaptureAccess() ? 0 : 1) }
 // What this Mac allows, for support: open -n -g Handful.app --args --status <file>
 if let i = args.firstIndex(of: "--status"), args.count > i + 1 {
     let v = ProcessInfo.processInfo.operatingSystemVersion
     func version(_ b: Bundle?) -> String { b?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "not found" }
     let t3 = NSWorkspace.shared.urlForApplication(withBundleIdentifier: App.t3).flatMap { Bundle(url: $0) }
-    let s = "Handful \(version(.main))\nT3 Code \(version(t3))\nmacOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)\npage: \(Access.page(Access.era()))\nmay work with T3: \(Access.may(App.t3))\nmay work with all apps: \(Access.everywhere)\nopens at login: \(SMAppService.mainApp.status == .enabled)\n"
+    let s = "Handful \(version(.main))\nT3 Code \(version(t3))\nmacOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)\npage: \(Access.page(Access.era()))\nmay work with T3: \(Access.may(App.t3))\nmay work with all apps: \(Access.everywhere)\nmay take a screenshot: \(Access.mayShoot())\nopens at login: \(SMAppService.mainApp.status == .enabled)\n"
     try? s.write(toFile: args[i + 1], atomically: true, encoding: .utf8); exit(0)
 }
 let app = NSApplication.shared

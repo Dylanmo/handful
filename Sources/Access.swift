@@ -28,6 +28,17 @@ enum Access {
     static func page(_ e: Era) -> String { switch e { case .classic: return "Accessibility"; case .device: return "Device Control and Data Access"; case .perApp: return "System & App Protection Override" } }
     static let settings = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
 
+    // MARK: Taking a screenshot itself. Only for that one shortcut, so Handful asks when you use it for the first time, not before.
+
+    static let screenPage = "Screen & System Audio Recording"
+    static let screenSettings = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture")!
+    /// A running app may keep an old answer. A fresh copy of Handful that only asks this knows the real one.
+    static func mayShoot() -> Bool {
+        if CGPreflightScreenCaptureAccess() { return true }
+        guard let u = Bundle.main.executableURL else { return false }
+        let p = Process(); p.executableURL = u; p.arguments = ["--may-shoot"]; guard (try? p.run()) != nil else { return false }; p.waitUntilExit(); return p.terminationStatus == 0
+    }
+
     static func why(_ e: Era) -> String {
         e == .perApp ? "Handful finds the message box in T3 and puts your screenshots in it. macOS wants your OK for that. Handful asks for T3 only, not for your whole Mac."
             : "Handful finds the message box in T3 and puts your screenshots in it. macOS wants your OK for that. This version of macOS has one switch for all apps together; Handful only acts when you add or paste something."

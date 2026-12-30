@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 /// A key with its modifiers, as macOS counts them for shortcuts that work everywhere.
 struct Combo: Equatable {
     var key: Int, mods: Int
-    static let open = Combo(key: kVK_ANSI_S, mods: optionKey), newest = Combo(key: kVK_ANSI_S, mods: optionKey | shiftKey)
+    static let open = Combo(key: kVK_ANSI_S, mods: optionKey), newest = Combo(key: kVK_ANSI_S, mods: optionKey | shiftKey), shoot = Combo(key: kVK_ANSI_X, mods: optionKey)      // not a letter that picks in the strip: Option may still be down after ⌥S
 
     init(key: Int, mods: Int) { self.key = key; self.mods = mods }
     /// Nil when it has no Command, Option or Control: that would take a normal letter away everywhere.
@@ -50,16 +50,16 @@ final class HotKeys {
     func drop(_ id: UInt32) { if let r = refs.removeValue(forKey: id) { UnregisterEventHotKey(r) }; Self.actions[id] = nil }
 }
 
-/// Remembers the two shortcuts you can change.
+/// Remembers the shortcuts you can change.
 enum Shortcut: UInt32, CaseIterable {
-    case open = 1, newest = 2
-    var normal: Combo { self == .open ? .open : .newest }
-    var title: String { self == .open ? "Show or hide the strip" : "Add the newest to the chat, without the strip" }
+    case open = 1, newest = 2, shoot = 3
+    var normal: Combo { switch self { case .open: return .open; case .newest: return .newest; case .shoot: return .shoot } }
+    var title: String { switch self { case .open: return "Show or hide the strip"; case .newest: return "Add the newest to the chat, without the strip"; case .shoot: return "Take a screenshot straight into the chat" } }
     func combo(_ d: UserDefaults = .standard) -> Combo { (d.array(forKey: "key\(rawValue)") as? [Int]).flatMap { $0.count == 2 ? Combo(key: $0[0], mods: $0[1]) : nil } ?? normal }
     func save(_ c: Combo?, _ d: UserDefaults = .standard) { if let c, c != normal { d.set([c.key, c.mods], forKey: "key\(rawValue)") } else { d.removeObject(forKey: "key\(rawValue)") } }
 }
 
-/// One window that lists every key, and where the two that work everywhere can be changed.
+/// One window that lists every key, and where the ones that work everywhere can be changed.
 final class KeysWindow: NSPanel, NSWindowDelegate {
     private let changed: (Shortcut, Combo?) -> Bool, pause: (Bool) -> Void
     private var monitor: Any?, buttons: [Shortcut: NSButton] = [:], recording: Shortcut?
@@ -82,8 +82,8 @@ final class KeysWindow: NSPanel, NSWindowDelegate {
             let b = NSButton(title: s.combo().label, target: self, action: #selector(record(_:))); b.tag = Int(s.rawValue); b.bezelStyle = .rounded; b.setAccessibilityLabel("\(s.title), \(s.combo().label). Click to change")
             b.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true; buttons[s] = b
             rows.append([b, NSTextField(labelWithAttributedString: Look.text(s.title, 13, .regular, Look.soft))])
+            if s == .newest { line("", "From another app: everything new, and T3 comes to the front") }
         }
-        line("", "From another app: everything new, and T3 comes to the front")
         note.font = .systemFont(ofSize: 12); note.textColor = Look.soft; note.preferredMaxLayoutWidth = 470; let reset = NSButton(title: "Back to normal", target: self, action: #selector(normal)); reset.bezelStyle = .rounded
         let noteRow = rows.count; rows.append([note, NSGridCell.emptyContentView])
         head("While the strip is open"); Self.inStrip.forEach(line); head("With the mouse"); Self.mouse.forEach(line)
@@ -107,12 +107,12 @@ final class KeysWindow: NSPanel, NSWindowDelegate {
         guard let s = recording else { return }
         if e.keyCode == 53 { stop(); say(); return }
         guard let c = Combo(e) else { say("Use it together with ⌘, ⌥ or ⌃."); return }
-        if Shortcut.allCases.contains(where: { $0 != s && $0.combo() == c }) { say("\(c.label) is already the other shortcut."); return }
+        if Shortcut.allCases.contains(where: { $0 != s && $0.combo() == c }) { say("\(c.label) is already another shortcut here."); return }
         stop(); say(changed(s, c) ? "\(c.label) works from now on." : "\(c.label) is taken by macOS or another app. The old one stays."); titles()
     }
     private func stop() { if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }; if recording != nil { recording = nil; pause(false) }; titles() }
     private func titles() { for (s, b) in buttons { b.title = s.combo().label } }
-    @objc private func normal() { stop(); let ok = Shortcut.allCases.map { changed($0, nil) }; titles(); say(ok.allSatisfy { $0 } ? "Back to ⌥S and ⌥⇧S." : "One of them is taken by another app.") }
+    @objc private func normal() { stop(); let ok = Shortcut.allCases.map { changed($0, nil) }; titles(); say(ok.allSatisfy { $0 } ? "Back to ⌥S, ⌥⇧S and ⌥X." : "One of them is taken by another app.") }
     func windowWillClose(_ n: Notification) { stop(); say() }
     override func cancelOperation(_ s: Any?) { close() }
 }
