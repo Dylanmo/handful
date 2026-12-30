@@ -43,9 +43,10 @@ let tag = "handful-check", now = Date(), sizes = [(1120, 600), (390, 780), (1280
 for (i, v) in sizes.enumerated() { _ = SelfTest.file(saved, "\(tag)-\(i + 1).png", SelfTest.picture(v.0, v.1, hue: CGFloat(i) / 4, text: "\(i + 1)"), age: Double(i) * 40 + 20, from: now) }
 
 let before = NSWorkspace.shared.frontmostApplication, had = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first, clip = Paster.snapshot(), mouse = NSEvent.mouseLocation, top = NSScreen.screens[0].frame.maxY
-var chat: NSRunningApplication!, pid: pid_t = 0
+var chat: NSRunningApplication!, pid: pid_t = 0, enhanced = false
 func inFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == chat?.processIdentifier }
 func finish() -> Never {
+    if enhanced, had != nil { AXUIElementSetAttributeValue(AXUIElementCreateApplication(chat.processIdentifier), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     if pid != 0 { kill(pid, SIGTERM) }; Paster.restore(clip); CGWarpMouseCursorPosition(CGPoint(x: mouse.x, y: top - mouse.y))
     if had == nil { chat?.terminate() }; before?.activate()       // opened by this test: closed again. Never one that was already open
     print((try? String(contentsOf: tmp.appendingPathComponent("said.txt"), encoding: .utf8)) ?? "Handful said nothing"); try? fm.removeItem(at: tmp)
@@ -64,6 +65,28 @@ func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIE
 func frame(_ e: AXUIElement) -> CGRect { var a = CGPoint.zero, b = CGSize.zero; if let p = get(e, kAXPositionAttribute), let s = get(e, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }; return CGRect(origin: a, size: b) }
 /// The text box with the cursor in it. Nothing else of the app is searched.
 func box() -> AXUIElement? { guard let f = get(root, kAXFocusedUIElementAttribute) else { return nil }; let e = f as! AXUIElement; return ChatBox.stands(in: get(e, kAXRoleAttribute) as? String, get(e, "AXDOMClassList") as? [String] ?? [], frame(e).size) ? e : nil }
+/// ChatGPT is not built on Electron. Does it show its message box when asked the way Handful asks (AXManualAccessibility),
+/// after someone walked its window, or only the way VoiceOver asks (AXEnhancedUserInterface)? Only kinds and sizes are printed.
+func gptWake() {
+    if let t = until(8, { box() != nil }) { print("      FINDING: Handful's way of asking shows the message box [\(ms(t))]"); return }
+    var count = 0, kinds: [String: Int] = [:], fields: [String] = [], buttons: [String] = []
+    func walk(_ e: AXUIElement, _ d: Int) { count += 1; if count > 4000 || d > 40 { return }; let r = get(e, kAXRoleAttribute) as? String ?? "?"; kinds[r, default: 0] += 1
+        if r == kAXTextAreaRole || r == kAXTextFieldRole { fields.append("\(r) \(Int(frame(e).width))x\(Int(frame(e).height))") }
+        if r == kAXButtonRole, let t = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap({ get(e, $0) as? String }).first(where: { !$0.isEmpty }) { buttons.append(t) }
+        for k in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k, d + 1) } }
+    func describe(_ n: String) {
+        count = 0; kinds = [:]; fields = []; buttons = []; let wins = get(root, kAXWindowsAttribute) as? [AXUIElement] ?? []; wins.forEach { walk($0, 0) }
+        let f = get(root, kAXFocusedUIElementAttribute).map { get($0 as! AXUIElement, kAXRoleAttribute) as? String ?? "?" } ?? "none"
+        print("      \(n): \(wins.count) window(s) \(wins.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" }.joined(separator: " ")), \(count) parts, cursor in: \(f); text fields: \(fields.isEmpty ? "none" : fields.joined(separator: ", ")); web areas: \(kinds["AXWebArea"] ?? 0)")
+        // A sign-in or update screen has no chats on it and only a few parts: then its buttons say what it is
+        if fields.isEmpty, count < 90, !buttons.isEmpty { print("      buttons on that screen: \(buttons.prefix(12).joined(separator: " | "))") }
+    }
+    print("      FINDING: Handful's way of asking shows no message box within 8 s"); describe("asked Handful's way")
+    if until(4, { box() != nil }) != nil { print("      FINDING: it shows after the window was walked once"); return }
+    let r = AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue); enhanced = true
+    let t = until(12) { box() != nil }; print("      FINDING: asked VoiceOver's way (answer \(r.rawValue)): message box \(t == nil ? "still not there" : "there after \(ms(t))")")
+    if t == nil { describe("asked VoiceOver's way"); key(to.newChat.0, to.newChat.1); if until(8, { box() != nil }) == nil { describe("after a second new chat") } }
+}
 /// ChatGPT: only its own composer (parts named "composer..."), so never a greeting or a suggestion around it.
 func gptCard() -> AXUIElement? { guard let b = box() else { return nil }; let w = frame(b).width; var e = b, found: AXUIElement?
     for _ in 0..<14 { guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement; let f = frame(e); if f.height > 460 || f.width > w + 220 { break }
@@ -84,7 +107,7 @@ func probe(_ n: String) { print("--- card, \(n)"); inCard { e, r, t, c, d in pri
 func picture(_ n: String) { guard let c = card() else { return }; let f = frame(c).insetBy(dx: -10, dy: -10), p = Process(); p.launchPath = "/usr/sbin/screencapture"; p.arguments = ["-x", "-R", "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))", "\(out)/\(n).png"]; try? p.run(); p.waitUntilExit() }
 func tidy() { for _ in 0..<30 { guard let r = pictures().first else { return }; AXUIElementPerformAction(r, kAXPressAction as CFString); spin(0.35) } }
 
-spin(args[1] == "chatgpt" && had == nil ? 7 : 1); key(to.newChat.0, to.newChat.1); let ready = until(12) { box() != nil }; ok("a new chat, with the cursor in its message box", ready != nil, ms(ready)); if ready == nil { if args[1] == "chatgpt", let f = get(root, kAXFocusedUIElementAttribute) { let e = f as! AXUIElement; print("      the cursor is in: \(get(e, kAXRoleAttribute) as? String ?? "?") .\((get(e, "AXDOMClassList") as? [String] ?? []).joined(separator: ".")) \(Int(frame(e).width))x\(Int(frame(e).height))") }; print("      signed out, or another screen? Nothing tried"); finish() }
+spin(args[1] == "chatgpt" && had == nil ? 7 : 1); key(to.newChat.0, to.newChat.1); if args[1] == "chatgpt" { gptWake() }; let ready = until(12) { box() != nil }; ok("a new chat, with the cursor in its message box", ready != nil, ms(ready)); if ready == nil { if args[1] == "chatgpt", let f = get(root, kAXFocusedUIElementAttribute) { let e = f as! AXUIElement; print("      the cursor is in: \(get(e, kAXRoleAttribute) as? String ?? "?") .\((get(e, "AXDOMClassList") as? [String] ?? []).joined(separator: ".")) \(Int(frame(e).width))x\(Int(frame(e).height))") }; print("      signed out, or another screen? Nothing tried"); finish() }
 spin(0.6); if !empty() { print("      something is already in the message box. It is left alone, nothing tested"); bad += 1; finish() }
 if steps.contains("probe") { probe("empty") }
 
