@@ -136,7 +136,7 @@ if on(1) { for n in [10, 11] { let r = Rig("app-\(n)", in: gemini); for i in 1..
         r.copy((1...n).map { "a\($0).png" }); ok("Gemini app: \(n) pictures, \(n > 10 ? "it warns" : "no remark")", r.files.count == n && (r.said.first?.contains("only 10") == true) == (n > 10), r.said.first ?? "nothing said"); r.end() } }
 if on(3) { let r = Rig("web-switch", in: nil, may: true); r.app.browser = { _ in Browser.files }; r.shot("p1.png", SelfTest.picture(301, 90)); r.box.cursor = false
     r.app.open(); r.app.strip!.toggle(r.app.strip!.all[0]); r.app.paste(r.app.strip!.picked); until(5) { !r.box.got.isEmpty || !r.said.isEmpty }
-    note("browser, with the one big switch of macOS 27.2 and older: nothing is pasted while the cursor is in no text box", r.box.got.isEmpty, r.box.got.isEmpty ? "" : "Handful pastes anyway, then takes the clipboard back"); spin(2); r.end() }
+    ok("browser, with the one big switch of macOS 27.2 and older: nothing is pasted while the cursor is in no text box", r.box.got.isEmpty, r.box.got.isEmpty ? "" : "Handful pastes anyway, then takes the clipboard back"); spin(2); r.end() }
 
 // 10. Fast hands
 if on(3) { let r = Rig("fast", in: claude); r.app.watcher.onPicture = { r.store.saveClipboard(png: $0) }; r.app.watcher.start()

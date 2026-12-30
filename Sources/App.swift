@@ -151,7 +151,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     var known: (NSRunningApplication?) -> ChatApp? = { ChatApp.of($0?.bundleIdentifier) }
     var targetName: String { known(target)?.name ?? target?.localizedName ?? "this app" }
     private var inT3: Bool { known(target) == .t3 }
-    var pastes: Bool { may(target?.bundleIdentifier) }
+    /// Only in a chat app that Handful knows. Anywhere else a paste can land in nothing, with the clipboard taken back after it. On an older macOS the OK is for every app, so that alone says nothing.
+    var pastes: Bool { known(target) != nil && may(target?.bundleIdentifier) }
     func toggle() { panel == nil ? open() : close() }
 
     func open() {
