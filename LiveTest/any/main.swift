@@ -60,7 +60,25 @@ func key(_ c: Int, _ f: CGEventFlags = []) { guard c != kVK_Return, c != kVK_ANS
 
 // MARK: Claude desktop app. Only its normal chat: a new one is opened with the app's own link, never ⌘N, which can also start a Code or Cowork session.
 
-func claudeNewChat() { calm(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!); spin(1.5) }      // the same link Handful itself uses
+/// The web pages inside the app's windows, and the text boxes in one. Only kinds, sizes and the start of an address are read.
+func every(_ from: AXUIElement, _ roles: [String]) -> [AXUIElement] { var found: [AXUIElement] = [], n = 0
+    func walk(_ e: AXUIElement, _ d: Int) { n += 1; if n > 6000 || d > 45 { return }; if roles.contains(get(e, kAXRoleAttribute) as? String ?? "") { found.append(e) }; for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(c, d + 1) } }
+    walk(from, 0); return found }
+func pages() -> [AXUIElement] { ((get(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []).flatMap { every($0, ["AXWebArea"]) } }
+func address(_ e: AXUIElement) -> String { guard let u = get(e, "AXURL") as? URL else { return "no address" }; return "\(u.scheme ?? "")://\(u.host ?? "")/\(u.pathComponents.dropFirst().first ?? "")" }
+/// Wait until the app has loaded its page before the link is sent: a link to an app that is still starting can get lost.
+func claudeNewChat() {
+    calm(); let t = until(30) { pages().contains { (get($0, "AXURL") as? URL)?.host == "claude.ai" } }; print("      the app's page is there after \(ms(t))"); spin(1.5)
+    calm(); NSWorkspace.shared.open(URL(string: to.app.fresh!)!); spin(1.5)      // the same link Handful itself uses
+}
+/// No message box with the cursor: say what is there. A box without the cursor gets it, the way Handful does it in T3.
+func claudeFocus() -> Bool {
+    let ps = pages(); print("      windows: \(((get(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []).count), pages: \(ps.map(address))")
+    let cur = get(root, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }; print("      the cursor is in: \(cur.flatMap { get($0, kAXRoleAttribute) as? String } ?? "nothing") \(cur.map { "\(Int(frame($0).width))x\(Int(frame($0).height))" } ?? "")")
+    for p in ps { let boxes = every(p, [kAXTextAreaRole, kAXTextFieldRole]); print("      \(address(p)): text boxes \(boxes.map { "\(get($0, kAXRoleAttribute) as? String ?? "?") \(Int(frame($0).width))x\(Int(frame($0).height))" })")
+        if (get(p, "AXURL") as? URL)?.path == "/new", let b = boxes.first(where: { frame($0).width >= 280 }) { calm(); AXUIElementSetAttributeValue(b, kAXFocusedAttribute as CFString, kCFBooleanTrue); spin(0.6); print("      NOTE: the link opened the new chat WITHOUT the cursor in the box. After putting it there: \(box() == nil ? "still not" : "it is there")"); return box() != nil } }
+    return false
+}
 /// The page around the message box. Its address says which part of the app this is. Only the start of a path is ever printed.
 func page() -> AXUIElement? { guard var e = box() else { return nil }; for _ in 0..<60 { if get(e, kAXRoleAttribute) as? String == "AXWebArea" { return e }; guard let p = get(e, kAXParentAttribute) else { break }; e = p as! AXUIElement }; return nil }
 func claudeOnlyChat() {
@@ -241,7 +259,7 @@ func probe(_ n: String) { print("--- card, \(n)"); inCard { e, r, t, c, d in pri
 func picture(_ n: String) { guard let c = card() else { return }; let f = frame(c).insetBy(dx: -10, dy: -10), p = Process(); p.launchPath = "/usr/sbin/screencapture"; p.arguments = ["-x", "-R", "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))", "\(out)/\(n).png"]; try? p.run(); p.waitUntilExit() }
 func tidy() { for _ in 0..<30 { guard let r = pictures().first else { return }; AXUIElementPerformAction(r, kAXPressAction as CFString); spin(0.35) } }
 
-spin(1); if args[1] == "claude" { claudeNewChat() } else { key(to.newChat.0, to.newChat.1) }; let ready = until(12) { box() != nil }; ok("a new chat, with the cursor in its message box", ready != nil, ms(ready)); if ready == nil { print("      signed out, or another screen? Nothing tried"); finish() }
+spin(1); if args[1] == "claude" { claudeNewChat() } else { key(to.newChat.0, to.newChat.1) }; let ready = until(12) { box() != nil }; ok("a new chat, with the cursor in its message box", ready != nil, ms(ready)); if ready == nil, args[1] != "claude" || !claudeFocus() { print("      signed out, or another screen? Nothing tried"); finish() }
 if args[1] == "claude" { claudeOnlyChat() }
 spin(0.6); if !empty() { print("      something is already in the message box. It is left alone, nothing tested"); bad += 1; finish() }
 if steps.contains("probe") { probe("empty") }
