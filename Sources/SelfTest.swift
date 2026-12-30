@@ -117,6 +117,19 @@ enum SelfTest {
         let pile = Store.fitted(Array(repeating: Shot(url: nine, date: now, bytes: m, fromClipboard: false), count: 10), cache: cache)
         ok("ten of \(m / 1_048_576) MB fit in 80 MB", m <= Limits.image && m * 10 > Limits.message && pile.map { try! $0.resourceValues(forKeys: [.fileSizeKey]).fileSize! }.reduce(0, +) <= Limits.message)
 
+        // Found by the use cases, 30 Dec 2026
+        let odd = tmp.appendingPathComponent("odd"); try! fm.createDirectory(at: odd, withIntermediateDirectories: true); let stOdd = Store(savedFolder: odd, base: tmp.appendingPathComponent("base6"), defaults: defs)
+        let here = file(odd, "here.png", small, age: 3, from: now), away6 = file(odd, "away.png", small, age: 2, from: now); _ = file(odd, "empty.png", Data(), age: 1, from: now)
+        ok("an empty file is not shown", stOdd.recent().map(\.url.lastPathComponent) == ["away.png", "here.png"])
+        let two = stOdd.recent(); try! fm.removeItem(at: away6); let b6 = NSPasteboard(name: .init(suite + ".odd")); b6.clearContents(); b6.setString("mine", forType: .string)
+        let app6 = App(store: stOdd, prefs: defs, board: b6, chat: NoBox(), cache: cache); var said6: [String] = []; app6.onSay = { said6.append($0) }; func wait6() { let t = Date(); while said6.isEmpty, Date().timeIntervalSince(t) < 5 { spin(0.02) } }
+        app6.copy([two[0]]); wait6(); ok("thrown away meanwhile: it says so, your clipboard stays", said6 == ["That screenshot is gone"] && b6.string(forType: .string) == "mine"); said6 = []
+        app6.copy(two); wait6(); ok("two picked, one thrown away: the other one goes, and it counts one", said6 == ["1 copied. Press ⌘V to paste it."] && (b6.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(\.lastPathComponent) == ["here.png"]); b6.releaseGlobally()
+        let was = Thumbs.load(here, side: 640); _ = file(odd, "here.png", picture(120, 40), age: 0, from: now.addingTimeInterval(9)); ok("changed in Markup: the strip shows the new picture", Thumbs.load(here, side: 640) !== was && Thumbs.pixels(here) == NSSize(width: 120, height: 40))
+        let heic = NSMutableData(), hd = CGImageDestinationCreateWithData(heic, "public.heic" as CFString, 1, nil); if let hd { CGImageDestinationAddImage(hd, NSBitmapImageRep(data: picture(640, 400))!.cgImage!, nil); CGImageDestinationFinalize(hd) }
+        let hu = file(odd, "h.heic", heic as Data, age: 0, from: now), hout = Store.fitted([Shot(url: hu, date: now, bytes: heic.length, fromClipboard: false)], cache: cache)[0]; ok("a HEIC goes into a chat as PNG, in full size", hout.pathExtension == "png" && Thumbs.pixels(hout) == NSSize(width: 640, height: 400))
+        let longName = file(odd, String(repeating: "é", count: 120) + ".png", small, age: 0, from: now); ok("a very long name keeps its box", Marks.copy(Shot(url: longName, date: now, bytes: small.count, fromClipboard: false), [CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)], to: cache) != nil)
+
         // The whole way to T3, with a clipboard of its own and a T3 without a message box
         let b2 = NSPasteboard(name: .init(suite + ".app")); b2.clearContents(); b2.setString("mine", forType: .string)
         let cache2 = tmp.appendingPathComponent("cache2"), app = App(store: store, prefs: defs, board: b2, chat: NoBox(), cache: cache2); var said: [String] = []; app.onSay = { said.append($0) }
