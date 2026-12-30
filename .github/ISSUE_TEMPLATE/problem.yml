@@ -13,7 +13,7 @@ body:
     attributes:
       label: The lines from Handful
       description: |
-        Paste this in Terminal and copy the answer. It has only versions and permissions in it.
+        Paste this in Terminal and copy the answer. It has only versions and settings in it.
         `open -n -g -a Handful --args --status /tmp/handful.txt; sleep 2; cat /tmp/handful.txt`
       render: text
     validations:

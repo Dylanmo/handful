@@ -6,6 +6,8 @@ A free Mac app that puts your recent screenshots right on top of the message box
 
 **Unofficial.** Made by one T3 Code user, not by T3 Tools.
 
+On your phone now? Share this page with yourself and open it on your Mac.
+
 ![You press Option S, pick three screenshots with the letters A, D and F, press Return, and all three are in the chat](docs/handful.gif)
 
 <sub>The strip is the real one. The screenshots and the chat window around it are drawn for this picture.</sub>
@@ -16,7 +18,7 @@ A free Mac app that puts your recent screenshots right on top of the message box
 
 1. Open the file and drag Handful to Applications.
 2. Open Handful. Its icon shows up in the menu bar, there is no window.
-3. Give it the permission it asks for, see [below](#the-permission). That takes about a minute, once.
+3. Allow it to add pictures to T3 Code for you. It shows the steps, and [here is why](#the-permission). You do this once.
 4. Go to T3 Code and press **⌥S** (Option and S).
 
 Or with Homebrew, which also gets you new versions with `brew upgrade`:
@@ -31,8 +33,8 @@ brew install --cask dylanmo/tap/handful
 |---|---|
 | **⌥S** | opens the strip, and closes it again |
 | **A S D F ...** | picks a screenshot, in the order you press |
-| **Return** | adds what you picked to the chat. Nothing picked? Then the newest |
-| **Double-click** | adds that one at once |
+| **Return** | adds what you picked to the chat. Nothing picked? Then the newest, or the one you walked to with the arrows |
+| **Double-click** | adds that one at once, together with what you already picked |
 | **⌥⇧S** | adds the newest one without opening the strip |
 | **Space** | looks closer |
 
@@ -50,13 +52,16 @@ Handful needs your OK to find the message box in T3 Code and to paste into it. I
 | 27.0 to 27.2 | Device Control and Data Access |
 | 27.3 and later | System & App Protection Override: +, Handful, Choose Apps, T3 Code, Always |
 
-From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Without the permission the strip still works: it copies, and you paste.
+<img src="docs/permission.png" width="454" alt="The window with the three steps for macOS 27.3">
+
+From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together, so there Handful can also paste into the app you are in. It only does that when you press one of its keys. Without the permission the strip still works: it copies, and you paste.
 
 ## What it does with your pictures
 
-- Nothing leaves your Mac. There is no network code in it, so it also can't tell you about a new version.
+- It sends nothing. There is no network code in it, so it also can't tell you about a new version. For that, click Watch, Custom, Releases at the top of this page.
 - It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots.
-- It keeps pictures that you copy, never text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
+- It keeps pictures that you copy, when there is no text or link with them. It never saves text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
+- To paste, it uses your clipboard for a moment and then puts back what was on it.
 - In T3 Code it looks where the message box is, not at what you write.
 - It starts with your Mac, so it doesn't miss a screenshot. Switch that off in its menu: Open at login.
 
@@ -71,11 +76,11 @@ You don't have to believe me: the [code](Sources) is short.
 
 ## Something wrong?
 
-[Open an issue](https://github.com/dylanmo/handful/issues/new/choose). It asks for a few lines that Handful writes itself, with only versions and permissions in it. I do this next to my work, so an answer can take a week. Want it to do something else? You are free to copy it and change it.
+[Open an issue](https://github.com/dylanmo/handful/issues/new/choose). It asks for a few lines that Handful writes itself, with only versions and settings in it. I do this next to my work, so an answer can take a week. Want it to do something else? You are free to copy it and change it.
 
 ## Remove it
 
-Quit it from the menu bar. Then delete Handful from Applications and the folder `~/Library/Application Support/Handful`. With Homebrew: `brew uninstall --zap handful`.
+Quit it from the menu bar. Then delete Handful from Applications, and the folders `~/Library/Application Support/Handful` and `~/Library/Caches/Handful`. With Homebrew: `brew uninstall --zap handful`.
 
 <details>
 <summary>Build it yourself</summary>

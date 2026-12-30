@@ -42,9 +42,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         }
         if let a = NSRunningApplication.runningApplications(withBundleIdentifier: Self.t3).first { chat.wake(a.processIdentifier) }
         if !Access.may(Self.t3), !prefs.bool(forKey: "guided") { prefs.set(true, forKey: "guided"); showGuide() }     // once by itself, after that from the menu
-        if !prefs.bool(forKey: "started") {     // first start: start with the Mac, so no screenshot is missed
-            prefs.set(true, forKey: "started")
-            if Bundle.main.bundlePath.contains("/Applications/") { try? SMAppService.mainApp.register() }
+        if !prefs.bool(forKey: "started"), Bundle.main.bundlePath.contains("/Applications/") {     // first start from Applications, not from the download: start with the Mac, so no screenshot is missed
+            prefs.set(true, forKey: "started"); try? SMAppService.mainApp.register()
         }
         if CommandLine.arguments.contains("--show") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.open() } }
     }
