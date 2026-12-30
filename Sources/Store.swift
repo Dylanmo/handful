@@ -168,7 +168,7 @@ final class Store {
 
     /// Files as they are. Only a picture that is too big for this app (T3: 10 MB, or 80 MB together), or a HEIC, gets a copy.
     static func fitted(_ shots: [Shot], for app: ChatApp = .t3, cache: URL) -> [URL] {
-        var urls = shots.map { s -> URL in
+        var urls = (app.cuts ? Parts.split(shots, for: app, cache: cache) : shots).map { s -> URL in
             // macOS can save screenshots as HEIC. Not every chat app reads those, so they go as PNG or JPEG, in full size when that fits
             if ["heic", "heif"].contains(s.url.pathExtension.lowercased()), let p = Thumbs.pixels(s.url) { return smaller(s.url, cache: cache, sides: [Int(max(p.width, p.height)), 3840, 2560], most: app.image) }
             return s.bytes > app.image ? smaller(s.url, cache: cache, most: app.image) : s.url
