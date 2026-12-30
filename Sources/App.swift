@@ -3,8 +3,10 @@ import ServiceManagement
 
 /// Takes the keyboard without making Handful the active app, so T3 stays in front, also in full screen.
 final class Panel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    init(size: NSSize) {
+    private let keyed: Bool
+    override var canBecomeKey: Bool { keyed }
+    init(size: NSSize, keyed: Bool = true) {
+        self.keyed = keyed
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = true; hidesOnDeactivate = false; isReleasedWhenClosed = false; animationBehavior = .none
@@ -12,7 +14,7 @@ final class Panel: NSPanel {
 }
 
 /// White or black card with a thin line, for the preview and the short messages.
-final class Plate: NSView {
+class Plate: NSView {
     let radius: CGFloat
     override var isFlipped: Bool { true }
     init(_ size: NSSize, radius: CGFloat) { self.radius = radius; super.init(frame: NSRect(origin: .zero, size: size)) }
@@ -22,14 +24,15 @@ final class Plate: NSView {
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, NSMenuDelegate {
     static let t3 = "com.t3tools.t3code", inset: CGFloat = 22      // T3's own drawers are 22 px narrower on both sides
-    let store: Store, watcher: ClipboardWatcher, chat: ChatBox, hot = HotKeys(), loan: Loan, prefs: UserDefaults, cache: URL
+    let store: Store, watcher: ClipboardWatcher, chat: ChatBox, board: NSPasteboard, hot = HotKeys(), loan: Loan, prefs: UserDefaults, cache: URL, sent: URL
     /// Everything can be swapped for a test: the clipboard, the way to T3, the folders.
-    init(store: Store = Store(), prefs: UserDefaults = .standard, board: NSPasteboard = .general, chat: ChatBox = ChatBox(), cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful")) {
-        self.store = store; self.prefs = prefs; self.chat = chat; self.cache = cache; watcher = ClipboardWatcher(board: board); loan = Loan(board)
+    init(store: Store = Store(), prefs: UserDefaults = .standard, board: NSPasteboard = .general, chat: ChatBox = ChatBox(), cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful"), sent: URL = Store.t3Pictures) {
+        self.sent = sent; self.board = board; self.store = store; self.prefs = prefs; self.chat = chat; self.cache = cache; watcher = ClipboardWatcher(board: board); loan = Loan(board)
     }
     var onSay: ((String) -> Void)?      // a test listens here, then nothing is shown
+    var may: (String?) -> Bool = Access.may, inFront: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }, t3App: () -> NSRunningApplication? = { NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first }
     private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, keys: KeysWindow?, guide: GuideWindow?
-    private var item: NSStatusItem?, folder: DispatchSourceFileSystemObject?, follow: Timer?, refresh: DispatchWorkItem?
+    private var item: NSStatusItem?, watched: [URL: DispatchSourceFileSystemObject] = [:], waiting: [URL: DispatchWorkItem] = [:], follow: Timer?
     private var target: NSRunningApplication?, home = NSPoint.zero, asked = false, met: pid_t?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -38,7 +41,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         let m = NSMenu(); m.delegate = self; i.menu = m; item = i
         applyLook()
         watcher.onPicture = { [weak self] png in guard let self, self.store.saveClipboard(png: png) != nil else { return }; self.fresh() }
-        watcher.start(); tidy(); watchFolder(); Thumbs.warm(store.recent())
+        watcher.start(); tidy(); watch(store.savedFolder) { [weak self] in self?.fresh() }; findPasted(); Thumbs.warm(store.recent())
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.tidy() }
         for s in Shortcut.allCases where !bind(s) { say("\(s.combo().label) is already used by another app") }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
@@ -103,26 +106,34 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     // MARK: New screenshots
 
     /// Saved screenshots show up at once too. The folder is only read.
-    private func watchFolder() {
-        let fd = Darwin.open(store.savedFolder.path, O_EVTONLY); guard fd >= 0 else { return }
+    private func watch(_ u: URL, _ then: @escaping () -> Void) {
+        guard watched[u] == nil else { return }
+        let fd = Darwin.open(u.path, O_EVTONLY); guard fd >= 0 else { return }
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
         s.setEventHandler { [weak self] in
-            self?.refresh?.cancel(); let w = DispatchWorkItem { self?.fresh() }; self?.refresh = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+            self?.waiting[u]?.cancel(); let w = DispatchWorkItem(block: then); self?.waiting[u] = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
         }
-        s.setCancelHandler { Darwin.close(fd) }; s.resume(); folder = s
+        s.setCancelHandler { Darwin.close(fd) }; s.resume(); watched[u] = s
     }
+    /// What you paste in T3 with ⌘V yourself counts as used too.
+    func findPasted(done: @escaping () -> Void = {}) {
+        watch(sent) { [weak self] in self?.findPasted() }
+        let left = store.recent().filter { store.usedIn($0) == nil }, sent = sent
+        looking.async { let hit = Store.pasted(left, in: sent); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh() }; done() } }
+    }
+    private let looking = DispatchQueue(label: "handful.pasted", qos: .utility)
     private func fresh() { let r = store.recent(); Thumbs.warm(r); if let s = strip, s.dragging.isEmpty { s.show(r) } }
 
     // MARK: Strip
 
     var targetName: String { target?.bundleIdentifier == Self.t3 ? "T3" : target?.localizedName ?? "this app" }
     private var inT3: Bool { target?.bundleIdentifier == Self.t3 }
-    var pastes: Bool { Access.may(target?.bundleIdentifier) }
+    var pastes: Bool { may(target?.bundleIdentifier) }
     func toggle() { panel == nil ? open() : close() }
 
     func open() {
         guard panel == nil else { return }
-        watcher.check(now: true); target = NSWorkspace.shared.frontmostApplication
+        watcher.check(now: true); findPasted(); target = inFront()
         let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, known = inT3 && Access.may(Self.t3) ? remembered(win) : nil
         let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
         let s = Strip(width: size.width, host: self); s.docked = known != nil; s.show(store.recent())
@@ -197,48 +208,62 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: What the strip asks for
 
-    func files(for shots: [Shot]) -> [URL] { inT3 ? Store.fitted(shots, cache: cache) : shots.map(\.url) }
+    func files(for shots: [Shot]) -> [URL] { Self.files(shots, strip?.boxes ?? [:], chatty: inT3, cache: cache) }
+    /// A picture with boxes goes as a copy with the boxes in it. For a chat they also fit T3's limits.
+    static func files(_ shots: [Shot], _ boxes: [URL: [CGRect]], chatty: Bool, cache: URL) -> [URL] {
+        let s = shots.map { s in boxes[s.url].flatMap { Marks.copy(s, $0, to: cache) } ?? s }
+        return chatty ? Store.fitted(s, cache: cache) : s.map(\.url)
+    }
     func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
 
-    func copy(_ shots: [Shot]) {
-        watcher.check(now: true); Paster.write(files(for: shots)); loan.leave(); watcher.ignoreCurrent(); close()
-        say("\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
+    func copy(_ shots: [Shot]) { copy(shots, "") }
+    private func copy(_ shots: [Shot], _ why: String) {
+        watcher.check(now: true); Paster.write(files(for: shots), to: board); loan.leave(); watcher.ignoreCurrent(); close()
+        say("\(why)\(shots.count) copied. Press ⌘V to paste \(shots.count == 1 ? "it" : "them").")
     }
-    /// The newest one goes straight into the chat, without the strip.
+    /// The newest one goes straight into the chat, without the strip. From another app T3 comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
-        close(); watcher.check(now: true); target = NSWorkspace.shared.frontmostApplication
-        guard let s = store.recent().first else { say("No screenshots yet"); return }
-        paste([s])
+        close(); watcher.check(now: true); target = inFront()
+        let list = store.recent(); guard let s = list.first else { say("No screenshots yet"); return }
+        if inT3 { return paste([s]) }
+        let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
+        guard !shots.isEmpty else { return say("Nothing new since your last one") }
+        guard let t = t3App() else { copy(shots, "T3 is not open. "); return }
+        guard may(Self.t3) else { copy(shots); if !asked { asked = true; showGuide() }; return }
+        chat.raise(t) { [weak self] ok in
+            guard let self else { return }; guard ok else { return self.copy(shots, "T3 did not come to the front. ") }
+            self.target = t; self.send(shots, to: t.processIdentifier, "T3", chatty: true, seconds: 4)
+        }
     }
     func paste(_ shots: [Shot]) {
-        guard Access.may(target?.bundleIdentifier) else {
+        guard pastes else {
             let t3 = inT3; store.markUsed(shots, app: targetName); copy(shots)
             if t3, !asked { asked = true; showGuide() }
             return
         }
         send(shots, to: target?.processIdentifier, targetName, chatty: inT3)
     }
-    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool) {
-        let cache = cache
+    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5) {
+        let cache = cache, boxes = strip?.boxes ?? [:]
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
-            let urls = chatty ? Store.fitted(shots, cache: cache) : shots.map(\.url)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty) }
+            let urls = Self.files(shots, boxes, chatty: chatty, cache: cache)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.lend(urls, to: pid, name, shots, chatty, seconds) }
         }
     }
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
-    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool) {
+    private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ chatty: Bool, _ seconds: Double) {
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
         func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(shots.count) copied. Press ⌘V to paste.") }
         func press() {
-            guard let pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, loan.has(turn) else { return yours() }
+            guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { return yours() }
             chat.paste(into: pid) { ok in
                 self.store.markUsed(shots, app: name)
                 guard ok else { return yours() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }
-        if chatty, let pid { chat.focus(pid) { $0 ? press() : yours("No message box here. ") } } else { press() }
+        if chatty, let pid { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } } else { press() }
     }
     func dropped(_ shots: [Shot]) { store.markUsed(shots, app: targetName); close() }
 
@@ -246,9 +271,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         let m = NSMenu()
         func add(_ t: String, _ a: Selector) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.representedObject = s.url }
         if s.fromClipboard { store.isKept(s) ? { m.addItem(withTitle: "Kept", action: nil, keyEquivalent: "") }() : add("Keep (otherwise gone after 2 days)", #selector(keepShot)) }
-        add("Show in Finder", #selector(reveal)); return m
+        add("Look closer", #selector(closer)); add("Show in Finder", #selector(reveal)); return m
     }
     @objc private func keepShot(_ i: NSMenuItem) { if let u = i.representedObject as? URL, let s = store.recent().first(where: { $0.url == u }), let k = store.keep(s) { strip?.moved(s, to: k); strip?.show(store.recent()) } }
+    @objc private func closer(_ i: NSMenuItem) { if let u = i.representedObject as? URL, let s = strip, let x = s.all.first(where: { $0.url == u }) { s.look(at: x) } }
     @objc private func reveal(_ i: NSMenuItem) { if let u = i.representedObject as? URL { close(); NSWorkspace.shared.activateFileViewerSelecting([u]) } }
 
     // MARK: Look closer, and short messages
@@ -256,23 +282,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     var peeking: Bool { peekPanel != nil }
     func peek(_ shot: Shot?) {
         peekPanel?.orderOut(nil); peekPanel = nil
-        guard let shot, let p = panel, let scr = p.screen?.visibleFrame, let v = Self.preview(shot, room: Self.room(p.frame, in: scr)) else { return }
-        let q = Panel(size: v.frame.size); q.contentView = v; q.ignoresMouseEvents = true
+        guard let shot, let p = panel, let scr = p.screen?.visibleFrame, let v = Preview(shot, strip: strip, room: Self.room(p.frame, in: scr)) else { return }
+        let q = Panel(size: v.frame.size, keyed: false); q.contentView = v; strip?.preview = v      // never the key window: the keys stay with the strip
         q.setFrameOrigin(Self.beside(p.frame, v.frame.size, in: scr)); q.orderFrontRegardless(); peekPanel = q
     }
     /// The preview stands above the strip, or below it when the strip is near the top of the screen. Never over the edge.
     private static func above(_ f: NSRect, in s: NSRect) -> Bool { let up = s.maxY - f.maxY, down = f.minY - s.minY; return up >= 320 || up >= down }
     static func room(_ f: NSRect, in s: NSRect) -> NSSize { NSSize(width: min(1100, s.width * 0.7), height: (above(f, in: s) ? s.maxY - f.maxY : f.minY - s.minY) - 14 - 24) }
     static func beside(_ f: NSRect, _ z: NSSize, in s: NSRect) -> NSPoint { NSPoint(x: min(max(f.midX - z.width / 2, s.minX + 8), s.maxX - z.width - 8), y: above(f, in: s) ? f.maxY + 14 : f.minY - 14 - z.height) }
-    static func preview(_ shot: Shot, room: NSSize) -> NSView? {
-        guard let img = Thumbs.load(shot.url, side: 2400) else { return nil }
-        let px = Thumbs.pixels(shot.url) ?? img.size, k = min((room.width - 20) / img.size.width, (room.height - 46) / img.size.height, 1)
-        let a = NSTextField(labelWithAttributedString: Look.text("\(Card.clock(shot.date)), \(shot.fromClipboard ? "clipboard" : "saved")", 13, .regular, Look.soft)), b = NSTextField(labelWithAttributedString: Look.text("\(Int(px.width)) × \(Int(px.height))", 13, .regular, Look.soft)); a.sizeToFit(); b.sizeToFit()
-        let size = NSSize(width: max(60, img.size.width * k).rounded(), height: max(24, img.size.height * k).rounded()), w = max(size.width + 20, a.frame.width + b.frame.width + 44)
-        let v = Plate(NSSize(width: w, height: size.height + 46), radius: 14), i = NSImageView(frame: NSRect(x: (w - size.width) / 2, y: 10, width: size.width, height: size.height))
-        i.image = img; i.imageScaling = .scaleProportionallyUpOrDown; i.wantsLayer = true; i.layer?.cornerRadius = 7; i.layer?.masksToBounds = true
-        a.setFrameOrigin(NSPoint(x: 12, y: size.height + 19)); b.setFrameOrigin(NSPoint(x: w - b.frame.width - 12, y: size.height + 19)); [i, a, b].forEach(v.addSubview); return v
-    }
     func say(_ s: String) {
         if let onSay { return onSay(s) }
         toast?.orderOut(nil)

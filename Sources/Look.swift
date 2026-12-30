@@ -16,6 +16,8 @@ enum Look {
     static let hover = pair(0xEBEBED, 1, 0x262626, 1)
     static let focus = pair(0x18181B, 0.45, 0xF5F5F5, 0.5)
     static let blank = pair(0xEBEBED, 1, 0x1F1F1F, 1)
+    static let mark = NSColor(srgbRed: 1, green: 0.23, blue: 0.19, alpha: 1)      // the numbered boxes, the same in light and dark
+    static let tint = pair(0xE6ECFC, 1, 0x1C2745, 1), link = pair(0x1B4ED8, 1, 0x9DB8FF, 1)
     static let badge = pair(0x000000, 0.66, 0x2A2A2A, 0.86)
 
     static func text(_ s: String, _ size: CGFloat = 13, _ w: NSFont.Weight = .regular, _ c: NSColor = Look.ink) -> NSAttributedString {

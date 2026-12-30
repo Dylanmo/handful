@@ -62,9 +62,9 @@ func strip() -> CGRect? { windows().first { $0.height == Strip.height && $0.widt
 func peek() -> Bool { windows().contains { $0.height > 160 } }
 func shoot(_ name: String) { guard let f = strip() else { return }; sh("/usr/sbin/screencapture", ["-x", "-R", "\(Int(f.minX - 40)),\(Int(f.minY - 40)),\(Int(f.width + 80)),\(Int(f.height + 130))", "\(out)/\(name).png"]) }
 /// Middle of sample i in the strip: the first two are a group, then the other two.
-func spot(_ i: Int) -> CGPoint? { guard let f = strip() else { return nil }; var x = f.minX + 14
-    for k in 0..<i { x += Card.shape(NSSize(width: sizes[k].0, height: sizes[k].1)).width + (k == firstGroup - 1 ? 18 : 9) }
-    return CGPoint(x: x + Card.shape(NSSize(width: sizes[i].0, height: sizes[i].1)).width / 2, y: f.minY + 42 + 5 + 36) }
+func spot(_ i: Int, used: [Int] = []) -> CGPoint? { guard let f = strip() else { return nil }; var x = f.minX + 14
+    for k in 0..<i { x += Card.shape(NSSize(width: sizes[k].0, height: sizes[k].1), used: used.contains(k)).width + (k == firstGroup - 1 ? 18 : 9) }
+    return CGPoint(x: x + Card.shape(NSSize(width: sizes[i].0, height: sizes[i].1), used: used.contains(i)).width / 2, y: f.minY + 42 + 5 + 36) }
 let firstGroup = Store.groups(sizes.indices.map { Shot(url: tmp, date: now.addingTimeInterval(-Double($0) * 400 - 60), bytes: 1, fromClipboard: false) }, now: now)[0].shots.count
 func inFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == t3.processIdentifier }
 
@@ -133,6 +133,37 @@ if inFront() {
     _ = until(2) { caught() > before.count }; also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }
     let t = until(5) { removers().count >= 1 }; ok("⌥⇧S right after a screenshot adds that one", also.count == 1 && removers().count == 1 && !removers().contains { ((get($0, kAXDescriptionAttribute) as? String) ?? (get($0, kAXTitleAttribute) as? String) ?? "").hasPrefix("Remove \(tag)") }, ms(t))
     spin(1.8); ok("and it is still on the clipboard", NSPasteboard.general.data(forType: .png) != nil && NSPasteboard.general.types?.contains(.fileURL) != true); tidyChat(); ok("removed again too", removers().isEmpty)
+}
+
+// 9. Boxes: look closer, drag over the picture, and the button under it. The strip must not close from a click outside it
+func drag(_ a: CGPoint, _ b: CGPoint) { calm()
+    func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); spin(0.04) }
+    post(.mouseMoved, a); spin(0.1); post(.leftMouseDown, a); for i in 1...8 { post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * Double(i) / 8, y: a.y + (b.y - a.y) * Double(i) / 8)) }; post(.leftMouseUp, b) }
+if inFront() {
+    also = [tag]; key(kVK_ANSI_S, .maskAlternate); _ = until(2) { strip() != nil }; spin(0.5); shoot("4-used-are-small")
+    key(kVK_RightArrow); key(kVK_RightArrow); spin(0.1); if !peek() { key(kVK_Space) }; _ = until(2, peek); spin(0.3)
+    if let q = windows().first(where: { $0.height > 160 }) {
+        drag(CGPoint(x: q.midX - 60, y: q.minY + q.height * 0.35), CGPoint(x: q.midX + 60, y: q.minY + q.height * 0.55)); spin(0.3)
+        ok("drawing a box keeps the strip and the big picture open", strip() != nil && peek() && inFront())
+        sh("/usr/sbin/screencapture", ["-x", "-R", "\(Int(q.minX)),\(Int(q.minY)),\(Int(q.width)),\(Int(q.height))", "\(out)/5-box.png"])
+        click(CGPoint(x: q.maxX - 60, y: q.maxY - 25), 1); let t = until(5) { removers().count >= 1 }
+        let marked = ((try? fm.contentsOfDirectory(atPath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful").path)) ?? []).filter { $0.hasSuffix("(1 box).png") }
+        ok("the button adds it with its box", removers().count == 1 && !marked.isEmpty && strip() == nil, ms(t)); spin(1.8); also += marked.map { ($0 as NSString).deletingPathExtension }; tidyChat(); ok("removed again, with the box", removers().isEmpty)
+    } else { ok("the big picture opened", false) }
+}
+
+// 10. ⌥⇧S from another app. That app is this test: a small window of its own
+if inFront() {
+    let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []), me = NSApplication.shared; me.setActivationPolicy(.regular)
+    let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false); w.title = "Handful test"; w.isReleasedWhenClosed = false; w.makeKeyAndOrderFront(nil); me.activate(ignoringOtherApps: true)
+    let away = until(3) { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }; ok("another app is in front", away != nil, ms(away))
+    if away != nil {
+        for i in 1...2 { NSPasteboard.general.clearContents(); NSPasteboard.general.setData(SelfTest.picture(500 + i, 300, text: "\(i)"), forType: .png); _ = until(2) { caught() == before.count + i }; spin(1.1) }
+        also = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !before.contains($0) }; key(kVK_ANSI_S, [.maskAlternate, .maskShift])
+        let f = until(4, inFront); ok("⌥⇧S brings T3 to the front", f != nil, ms(f)); let t = until(6) { removers().count >= 2 }
+        ok("with both new screenshots in the chat", also.count == 2 && removers().count == 2, ms(t)); spin(1.8); ok("and your clipboard is back", NSPasteboard.general.types?.contains(.fileURL) != true)
+        w.orderOut(nil); me.setActivationPolicy(.accessory); _ = until(1, inFront); tidyChat(); ok("removed again as well", removers().isEmpty)
+    }
 }
 Paster.restore(clip)
 finish()

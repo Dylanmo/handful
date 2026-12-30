@@ -7,7 +7,7 @@ protocol StripHost: AnyObject {
     func copy(_ shots: [Shot])
     func dropped(_ shots: [Shot])
     func files(for shots: [Shot]) -> [URL]
-    func peek(_ shot: Shot?)
+    func peek(_ shot: Shot?)       // the big picture, where you can draw boxes
     var peeking: Bool { get }
     func close()
     func usedIn(_ s: Shot) -> String?
@@ -19,20 +19,20 @@ final class Flipped: NSView { override var isFlipped: Bool { true } }
 
 /// A button in the top line: plain words that light up under the mouse, or T3's blue.
 final class Pill: NSView {
-    private let action: () -> Void, label: NSAttributedString, hot: Bool
+    private let action: () -> Void, label: NSAttributedString, hot: Bool, tint: Bool
     private var over = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
-    init(_ s: String, hot: Bool = false, link: Bool = false, action: @escaping () -> Void) {
-        self.action = action; self.hot = hot
-        label = Look.text(s, link ? 12 : 13, hot || link ? .semibold : .regular, hot ? .white : link ? Look.ink : Look.soft)
-        super.init(frame: NSRect(x: 0, y: 0, width: ceil(label.size().width) + (hot ? 24 : link ? 12 : 20), height: link ? 22 : 30))
+    init(_ s: String, hot: Bool = false, tint: Bool = false, link: Bool = false, action: @escaping () -> Void) {
+        self.action = action; self.hot = hot; self.tint = tint
+        label = Look.text(s, link ? 12 : 13, hot || tint || link ? .semibold : .regular, hot ? .white : tint ? Look.link : link ? Look.ink : Look.soft)
+        super.init(frame: NSRect(x: 0, y: 0, width: ceil(label.size().width) + (hot || tint ? 24 : link ? 12 : 20), height: link ? 22 : 30))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(s)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { nil }
     override func accessibilityPerformPress() -> Bool { action(); return true }
     override func draw(_ r: NSRect) {
-        if hot { Look.blue.setFill(); Look.round(bounds, 8).fill() } else if over { Look.hover.setFill(); Look.round(bounds, bounds.height > 24 ? 8 : 6).fill() }
+        if hot { Look.blue.setFill(); Look.round(bounds, 8).fill() } else if tint { Look.tint.setFill(); Look.round(bounds, 8).fill() } else if over { Look.hover.setFill(); Look.round(bounds, bounds.height > 24 ? 8 : 6).fill() }
         Look.centre(label, in: bounds)
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
@@ -66,17 +66,19 @@ final class KeyHint: NSView {
 }
 
 final class Card: NSView, NSDraggingSource {
-    static let high: CGFloat = 72, side = 640, edge: CGFloat = 4.5      // edge: room for the ring
+    static let high: CGFloat = 72, low: CGFloat = 40, side = 640, edge: CGFloat = 4.5      // edge: room for the ring
     /// The real shape at 72 px high. Never thinner than a finger, never wider than about three times the height.
-    static func shape(_ px: NSSize?) -> NSSize {
-        guard let p = px else { return NSSize(width: 104, height: high) }
+    /// One you have used is finished: it steps back to 40 px.
+    static func shape(_ px: NSSize?, used: Bool = false) -> NSSize {
+        let high = used ? low : high; guard let p = px else { return NSSize(width: used ? 58 : 104, height: high) }
         let r = p.width / p.height, w = min(high * r, high * 2.9)
-        return NSSize(width: max(34, w.rounded()), height: max(20, min(high, (w / r).rounded())))
+        return NSSize(width: max(used ? 20 : 34, w.rounded()), height: max(used ? 14 : 20, min(high, (w / r).rounded())))
     }
     let shot: Shot, letter: String?
     weak var strip: Strip?
     var order: Int? { didSet { needsDisplay = true; setAccessibilitySelected(order != nil) } }
     var focused = false { didSet { needsDisplay = true } }
+    var boxes: [CGRect] = [] { didSet { needsDisplay = true } }
     private var image: NSImage?
     private var over = false { didSet { needsDisplay = true } }
     private let shape: NSSize, used: Bool
@@ -85,7 +87,7 @@ final class Card: NSView, NSDraggingSource {
     override var mouseDownCanMoveWindow: Bool { false }
 
     init(_ s: Shot, strip: Strip, letter: String?, used: String?, now: Bool) {
-        shot = s; self.strip = strip; self.letter = letter; self.used = used != nil; shape = Self.shape(Thumbs.pixels(s.url))
+        shot = s; self.strip = strip; self.letter = letter; self.used = used != nil; shape = Self.shape(Thumbs.pixels(s.url), used: used != nil)
         super.init(frame: NSRect(x: 0, y: 0, width: shape.width + 2 * Self.edge, height: Self.high + 2 * Self.edge))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Screenshot \(Self.clock(s.date))"); setAccessibilityHelp(used.map { "Already used in \($0)" })
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
@@ -97,16 +99,18 @@ final class Card: NSView, NSDraggingSource {
 
     var picture: NSRect { NSRect(x: Self.edge, y: Self.edge + ((Self.high - shape.height) / 2).rounded(), width: shape.width, height: shape.height) }
     /// Corner marks sit on the picture, or on the full height when the picture is very flat.
-    private var corners: NSRect { shape.height >= 46 ? picture : NSRect(x: Self.edge, y: Self.edge, width: shape.width, height: Self.high) }
-    var eye: NSRect { let c = corners; return shape.width < 60 ? NSRect(x: c.maxX - 27, y: c.maxY - 27, width: 23, height: 23) : NSRect(x: c.maxX - 31, y: c.minY + 5, width: 26, height: 26) }
+    private var corners: NSRect { used ? picture.insetBy(dx: -9, dy: -9) : shape.height >= 46 ? picture : NSRect(x: Self.edge, y: Self.edge, width: shape.width, height: Self.high) }
+    /// The looking glass. A small one that is too narrow for it has it in the right-click menu.
+    var eye: NSRect { let c = corners; if used { return shape.width < 44 ? .zero : NSRect(x: picture.maxX - 23, y: picture.midY - 10, width: 20, height: 20) }; return shape.width < 60 ? NSRect(x: c.maxX - 27, y: c.maxY - 27, width: 23, height: 23) : NSRect(x: c.maxX - 31, y: c.minY + 5, width: 26, height: 26) }
 
     override func draw(_ r: NSRect) {
         let t = picture, c = corners
-        NSGraphicsContext.saveGraphicsState(); Look.round(t, 8).addClip(); Look.blank.setFill(); t.fill()
+        NSGraphicsContext.saveGraphicsState(); Look.round(t, 8).addClip(); Look.blank.setFill(); t.fill(); let back = used && order == nil && !focused && !over
         if let i = image {      // fills the shape; a very tall one shows its top
             let k = max(t.width / i.size.width, t.height / i.size.height), w = i.size.width * k, h = i.size.height * k
-            i.draw(in: NSRect(x: t.midX - w / 2, y: t.minY, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            i.draw(in: NSRect(x: t.midX - w / 2, y: t.minY, width: w, height: h), from: .zero, operation: .sourceOver, fraction: back ? 0.5 : 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         }
+        Look.mark.setStroke(); for b in boxes { let p = Look.round(Marks.place(b, in: t), 2); p.lineWidth = 1.5; p.stroke() }
         NSGraphicsContext.restoreGraphicsState()
         if order != nil || focused {
             (order != nil ? Look.blue : Look.focus).setStroke()
@@ -123,7 +127,7 @@ final class Card: NSView, NSDraggingSource {
         if let l = letter, !(over && shape.width < 60) {
             let b = NSRect(x: c.minX + 5, y: c.maxY - 21, width: 16, height: 16); Look.badge.setFill(); Look.round(b, 4.5).fill(); Look.centre(Look.text(l, 10.5, .semibold, .white), in: b)
         }
-        if over {
+        if over, eye.width > 0 {
             Look.badge.setFill(); Look.round(eye, 8).fill(); NSColor.white.setStroke()
             let m = NSRect(x: eye.midX - 6, y: eye.midY - 6, width: 9, height: 9), p = NSBezierPath(ovalIn: m); p.move(to: NSPoint(x: m.maxX - 1, y: m.maxY - 1)); p.line(to: NSPoint(x: m.maxX + 3, y: m.maxY + 3)); p.lineWidth = 1.7; p.lineCapStyle = .round; p.stroke()
         }
@@ -178,6 +182,10 @@ final class Strip: NSView {
     private(set) var picked: [Shot] = []
     var dragging: [Shot] = []
     var docked = false { didSet { shapeUp() } }     // grows out of the message box, or a loose card
+    private(set) var boxes: [URL: [CGRect]] = [:]      // drawn in the preview, until the strip closes
+    weak var preview: Preview?
+    private(set) var fresh: [Shot] = [], lettered: [Shot] = []
+    private var used: Set<URL> = [], looking: Shot?
     private var cards: [Card] = [], focus = 0, anchor: Shot?, beforeClick: [Shot] = [], walked = false
     private let blur = NSVisualEffectView(), scroll = Sideways(), row = Flipped(), head = Flipped(), fade = CAGradientLayer()
     private let loadNow: Bool
@@ -232,12 +240,13 @@ final class Strip: NSView {
         let on = walked && all.indices.contains(focus) ? all[focus] : nil
         groups = Store.groups(shots, now: now)
         picked = picked.filter { shots.contains($0) }
+        used = Set(shots.filter { host.usedIn($0) != nil }.map(\.url)); lettered = Array(shots.filter { !used.contains($0.url) }.prefix(Self.letters.count)); fresh = Store.fresh(shots, now: now) { used.contains($0.url) }
         row.subviews.forEach { $0.removeFromSuperview() }; cards = []
         var x: CGFloat = 13
         for g in groups {
             var cx = x
             for s in g.shots {
-                let c = Card(s, strip: self, letter: cards.count < Self.letters.count ? Self.letters[cards.count].1 : nil, used: host.usedIn(s), now: loadNow)
+                let c = Card(s, strip: self, letter: lettered.firstIndex(of: s).map { Self.letters[$0].1 }, used: host.usedIn(s), now: loadNow)
                 c.setFrameOrigin(NSPoint(x: cx - Card.edge, y: 5 - Card.edge)); row.addSubview(c); cards.append(c); cx = c.frame.maxX - Card.edge + 9
             }
             let l = NSTextField(labelWithAttributedString: Look.text(g.title, 12, .regular, Look.soft)); l.sizeToFit(); l.setFrameOrigin(NSPoint(x: x - 2, y: 82)); row.addSubview(l)
@@ -253,15 +262,22 @@ final class Strip: NSView {
         focus = on.flatMap { all.firstIndex(of: $0) } ?? 0; walked = on != nil; update()
     }
 
+    /// What Return adds when nothing is picked: the newest, or the one you walked to. Never by itself one that you used already.
+    private var ready: Shot? { all.indices.contains(focus) && (walked || !used.contains(all[focus].url)) ? all[focus] : nil }
+
     private func update() {
-        for (i, c) in cards.enumerated() { c.order = picked.firstIndex(of: c.shot).map { $0 + 1 }; c.focused = i == focus && (picked.isEmpty || walked) }
+        let ready = ready
+        for (i, c) in cards.enumerated() { c.order = picked.firstIndex(of: c.shot).map { $0 + 1 }; c.focused = i == focus && ready != nil && (picked.isEmpty || walked); c.boxes = boxes[c.shot.url] ?? [] }
         head.subviews.forEach { $0.removeFromSuperview() }
         let t = NSTextField(labelWithAttributedString: Look.text("Screenshots", 13, .semibold)); t.sizeToFit(); t.setFrameOrigin(NSPoint(x: 12, y: (42 - t.frame.height) / 2)); head.addSubview(t)
         guard !cards.isEmpty else { return }
         let keys = Pill("Keys") { [weak self] in self?.host.showKeys() }
         var views: [NSView], room = bounds.width - t.frame.maxX - 24
         if picked.isEmpty {
-            views = [KeyHint([.key("A"), .word("to"), .key(cards.count < 9 ? Self.letters[cards.count - 1].1 : "L"), .word("picks")]), KeyHint([.key("↩"), .word((host.pastes ? "adds " : "copies ") + (focus == 0 ? "the newest" : "this one"))]), keys]
+            let does = host.pastes ? "adds " : "copies "; views = []
+            if !lettered.isEmpty { views.append(KeyHint([.key("A")] + (lettered.count > 1 ? [.word("to"), .key(Self.letters[lettered.count - 1].1)] : []) + [.word("picks")])) }
+            views.append(KeyHint(ready == nil ? [.word("Nothing new since your last one")] : [.key("↩"), .word(does + (focus == 0 && !used.contains(all[0].url) ? "the newest" : "this one"))]))
+            views.append(keys); if fresh.count > 1 { views.append(Pill("\(host.pastes ? "Add" : "Copy") \(fresh.count) new ⇧↩", tint: true) { [weak self] in self?.addNew() }) }
         } else {
             let app = host.targetName, name = !host.pastes ? "Copy \(picked.count) ↩" : app == "T3" ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
             views = [keys, Pill("Clear") { [weak self] in self?.clear() }, Pill("Copy") { [weak self] in self.map { $0.host.copy($0.picked) } }, Pill(name, hot: true) { [weak self] in self.map { $0.host.paste($0.picked) } }]
@@ -286,10 +302,23 @@ final class Strip: NSView {
     func addNow(_ s: Shot) { host.paste(beforeClick.contains(s) ? beforeClick : beforeClick + [s]) }
     /// A row of screenshots is a story: picked in the order they were taken.
     func pickAll(_ g: Group) { for s in g.shots.reversed() where !picked.contains(s) { picked.append(s) }; walked = false; update() }
-    /// The same picture at a new place, after Keep. It stays picked.
-    func moved(_ a: Shot, to b: Shot) { picked = picked.map { $0 == a ? b : $0 }; if anchor == a { anchor = b } }
-    func clear() { picked = []; walked = false; focus = 0; update() }
-    func look(at s: Shot) { focus = all.firstIndex(of: s) ?? focus; walked = true; update(); host.peek(s) }
+    /// Everything new in one go, in the order you took it. What you picked first goes first.
+    func addNew() { let n = fresh.reversed().filter { !picked.contains($0) }; if !(picked.isEmpty && n.isEmpty) { host.paste(picked + n) } }
+    /// The same picture at a new place, after Keep. It stays picked, with its boxes.
+    func moved(_ a: Shot, to b: Shot) { if let m = boxes.removeValue(forKey: a.url) { boxes[b.url] = m }; picked = picked.map { $0 == a ? b : $0 }; if anchor == a { anchor = b } }
+    func clear() { picked = []; boxes = [:]; walked = false; focus = 0; update(); preview?.refresh() }
+    func look(at s: Shot) { focus = all.firstIndex(of: s) ?? focus; walked = true; update(); peek(s) }
+    private func peek(_ s: Shot?) { looking = s; host.peek(s) }
+
+    // MARK: Boxes
+
+    /// A box on a picture also picks it: you do not draw on something you leave behind.
+    func mark(_ s: Shot, _ b: CGRect) { boxes[s.url, default: []].append(b); if !picked.contains(s) { picked.append(s) }; update(); preview?.refresh() }
+    private func unmark() { guard let s = looking, boxes[s.url]?.popLast() != nil else { return }; update(); preview?.refresh() }
+    private var shown: [Shot] { guard let s = looking, !picked.contains(s) else { return picked }; return picked + [s] }
+    func addShown() { host.paste(shown) }
+    /// The button under the big picture. With more pictures picked they all go along, so then it counts those.
+    func addsShown(_ n: Int) -> String { "\(host.pastes ? "Add" : "Copy") \(shown.count < 2 ? "with \(Marks.name(n))" : "\(shown.count)") ↩" }
 
     // MARK: Keys
 
@@ -305,21 +334,23 @@ final class Strip: NSView {
             return
         }
         if let i = Self.letters.firstIndex(where: { $0.0 == e.keyCode }), !f.contains(.control) {
-            guard list.indices.contains(i), !e.isARepeat else { return }
-            if shift { beforeClick = picked; addNow(list[i]) } else { toggle(list[i]); reveal(i) }
+            guard lettered.indices.contains(i), !e.isARepeat else { return }; let s = lettered[i]
+            if shift { beforeClick = picked; addNow(s) } else { toggle(s); if let n = list.firstIndex(of: s) { reveal(n) } }
             return
         }
         if e.isARepeat, [36, 76, 49].contains(e.keyCode) { return }     // held down a little long: still once
         switch e.keyCode {
-        case 53: if host.peeking { host.peek(nil) } else { host.close() }
-        case 36, 76: if !picked.isEmpty { host.paste(picked) } else if let here { host.paste([here]) }
-        case 49: if let here { walked = true; update(); host.peek(host.peeking ? nil : here) }
-        case 51, 117: clear()
+        case 53: if host.peeking { peek(nil) } else { host.close() }
+        case 36, 76:
+            if shift { addNew() } else if host.peeking, let s = looking, !(boxes[s.url] ?? []).isEmpty { addShown() }
+            else if !picked.isEmpty { host.paste(picked) } else if let s = ready { host.paste([s]) }
+        case 49: if let here { walked = true; update(); peek(host.peeking ? nil : here) }
+        case 51, 117: if host.peeking { unmark() } else { clear() }
         case 44: host.showKeys()
         case 123, 124:
-            let n = focus + (e.keyCode == 124 ? 1 : -1); guard list.indices.contains(n) else { return }
+            let n = focus + (e.keyCode == 124 ? (ready == nil && picked.isEmpty ? 0 : 1) : -1); guard list.indices.contains(n) else { return }
             if shift { for i in [focus, n] where !picked.contains(list[i]) { picked.append(list[i]) } }
-            focus = n; walked = true; update(); reveal(n); if host.peeking { host.peek(list[n]) }
+            focus = n; walked = true; update(); reveal(n); if host.peeking { peek(list[n]) }
         case 125, 126: if let here { toggle(here); walked = true; update() }
         default: break
         }

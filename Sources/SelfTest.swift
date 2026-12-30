@@ -17,7 +17,15 @@ enum SelfTest {
         func menu(for s: Shot) -> NSMenu { NSMenu() }
     }
     /// T3 without a message box, for example in its settings.
-    final class NoBox: ChatBox { override func focus(_ pid: pid_t, done: @escaping (Bool) -> Void) { done(false) }; override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { fatalError("pasted into nothing") } }
+    final class NoBox: ChatBox { override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(false) }; override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { fatalError("pasted into nothing") } }
+    /// T3 as it should be: comes to the front, has a message box, takes the paste. It writes down what was on the clipboard.
+    final class GoodBox: ChatBox {
+        let board: NSPasteboard; var raised = 0, comes = true, got: [[String]] = []
+        init(_ b: NSPasteboard) { board = b }
+        override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; done(comes) }
+        override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(true) }
+        override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { got.append((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.deletingPathExtension().lastPathComponent }); done(true) }
+    }
     static let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("handful-test-\(getpid())")
 
     static func picture(_ w: Int, _ h: Int, noise: Bool = false, hue: CGFloat = 0.5, text: String = "") -> Data {
@@ -169,6 +177,64 @@ enum SelfTest {
         let before = host.log.count; press(3, 1); ok("one click only picks", s.picked == [shots[3]] && host.log.count == before); s.clear()
         press(3, 1, eye: true); ok("the looking glass looks, and does not pick", host.peeked == shots[3] && s.picked.isEmpty); host.peeked = nil
 
+        // 1. New ones first. Used in this list: e and g
+        s.clear(); let marks = cards(s).map { ($0.letter ?? "-") }; ok("a used one gives its letter to the next", marks == ["A", "S", "D", "F", "-", "G", "-"])
+        ok("a used one is small, a new one is not", cards(s)[4].picture.height == 40 && cards(s)[5].picture.height == 72 && Card.shape(NSSize(width: 390, height: 780), used: true) == NSSize(width: 20, height: 40))
+        key(5); ok("letter G picks f, not e", s.picked == [shots[5]]); s.clear()
+        ok("new is: since the last one you used, and not older than half an hour", s.fresh == [shots[0], shots[1], shots[2], shots[3]] && Store.fresh(shots, now: now.addingTimeInterval(600)) { _ in false } == [shots[0]] && Store.fresh(shots, now: now) { $0 == shots[1] } == [shots[0]] && Store.fresh(shots, now: now) { $0 == shots[0] }.isEmpty)
+        ok("the button counts them", pills(s).contains("Add 4 new ⇧↩")); key(36, .shift); ok("⇧↩ adds everything new, in the order you took it", host.log.last == "paste d,c,b,a")
+        s.toggle(shots[5]); s.toggle(shots[1]); key(36, .shift); ok("what you picked goes first, nothing goes twice", host.log.last == "paste f,b,d,c,a"); s.clear()
+        let olds = [shots[4], shots[5], shots[6]]; s.show(olds, now: now); host.log.append("-"); key(36); key(36, .shift); ok("nothing new: Return does not send an old one again", host.log.last == "-" && !cards(s).contains { $0.focused } && !pills(s).contains { $0.contains("new") })
+        key(124); ok("the first arrow then stands on the first one", cards(s)[0].focused); key(36); ok("and Return adds that, because you chose it", host.log.last == "paste e"); s.clear()
+        s.show([shots[6]], now: now); key(0); ok("only used ones: no letters", s.picked.isEmpty && cards(s)[0].letter == nil); s.show(shots, now: now); s.clear()
+
+        // 1. A picture you pasted in T3 yourself
+        let mineDir = tmp.appendingPathComponent("t3"), clips = tmp.appendingPathComponent("base3"); try! fm.createDirectory(at: mineDir, withIntermediateDirectories: true)
+        let st3 = Store(savedFolder: tmp.appendingPathComponent("none"), base: clips, defaults: defs)
+        let p1 = picture(90, 60, noise: true), p2 = picture(91, 60, noise: true), twin = Data(p1.reversed())
+        let f1 = file(st3.clipFolder, "one.png", p1, age: 99, from: Date()), f2 = file(st3.clipFolder, "two.png", p2, age: 100, from: Date()); _ = file(mineDir, "x1.png", p1, age: 20, from: Date()); _ = file(mineDir, "x2.png", p2, age: 5000, from: Date())
+        ok("finds the picture you pasted yourself, not one from before", Store.pasted(st3.recent(), in: mineDir).map(\.url.lastPathComponent) == [f1.lastPathComponent])
+        try! twin.write(to: mineDir.appendingPathComponent("x1.png")); ok("the same size is not enough", Store.pasted(st3.recent(), in: mineDir).isEmpty && Store.pasted(st3.recent(), in: tmp.appendingPathComponent("nowhere")).isEmpty)
+        _ = file(mineDir, "x3.png", p1, age: 20, from: Date())
+        let b3 = NSPasteboard(name: .init(suite + ".away")), good = GoodBox(b3), away = App(store: st3, prefs: defs, board: b3, chat: good, cache: tmp.appendingPathComponent("cache3"), sent: mineDir); var told: [String] = []; away.onSay = { told.append($0) }
+        var ready = false; away.findPasted { ready = true }; let w3 = Date(); while !ready, Date().timeIntervalSince(w3) < 5 { spin(0.02) }
+        ok("and then it counts as used", st3.usedIn(st3.recent()[0]) == "T3" && st3.usedIn(st3.recent()[1]) == nil)
+        st3.saveClipboard(png: p1); ok("copied again: it is new again", st3.usedIn(st3.recent()[0]) == nil && st3.recent()[0].url.lastPathComponent == f1.lastPathComponent)
+
+        // 2. ⌥⇧S from another app. T3 is played by this test itself
+        func name(_ u: URL) -> String { u.deletingPathExtension().lastPathComponent }
+        func settle(_ n: Int) { let t = Date(); while good.got.count + told.count < n, Date().timeIntervalSince(t) < 5 { spin(0.02) } }
+        b3.clearContents(); b3.setString("mine", forType: .string); away.watcher.ignoreCurrent()
+        let me = NSRunningApplication.current; away.inFront = { me }; away.t3App = { me }; away.may = { _ in true }
+        away.addNewest(); settle(1); ok("⌥⇧S in another app: T3 comes to the front and gets everything new, oldest first", good.raised == 1 && good.got == [[name(f2), name(f1)]] && told.isEmpty)
+        spin(1.7); ok("your clipboard is back after that", b3.string(forType: .string) == "mine")
+        away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["Nothing new since your last one"] && good.raised == 1); told = []; good.got = []
+        let f4 = st3.saveClipboard(png: picture(92, 60))!; good.comes = false; away.addNewest(); settle(1); ok("T3 does not come: the picture is copied", told == ["T3 did not come to the front. 1 copied. Press ⌘V to paste it."] && good.got.isEmpty && st3.usedIn(st3.recent()[0]) == nil); told = []; good.comes = true
+        away.t3App = { nil }; away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 is not open. 1 copied. Press ⌘V to paste it."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(f4)]); told = []; b3.releaseGlobally()
+
+        // 3. Boxes with a number
+        let area = NSRect(x: 10, y: 10, width: 400, height: 200)
+        ok("a box in any direction, never over the edge", Marks.box(NSPoint(x: 210, y: 110), NSPoint(x: 110, y: 60), in: area) == CGRect(x: 0.25, y: 0.25, width: 0.25, height: 0.25) && Marks.box(NSPoint(x: 310, y: 160), NSPoint(x: 900, y: 900), in: area) == CGRect(x: 0.75, y: 0.75, width: 0.25, height: 0.25)); ok("a click or a slip is not a box", Marks.box(NSPoint(x: 50, y: 50), NSPoint(x: 55, y: 90), in: area) == nil)
+        ok("the number stays inside the picture", [NSRect(x: 10, y: 10, width: 60, height: 40), NSRect(x: 380, y: 180, width: 30, height: 30), NSRect(x: 10, y: 10, width: 400, height: 200), NSRect(x: 100, y: 100, width: 50, height: 50)].allSatisfy { area.contains(Marks.label($0, NSSize(width: 22, height: 22), 1, in: area)) })
+        let page = file(tmp, "page.png", picture(1200, 800), age: 0, from: now), before3 = try! Data(contentsOf: page), pic = Shot(url: page, date: now, bytes: before3.count, fromClipboard: true), other = Shot(url: trio[0], date: now.addingTimeInterval(-400), bytes: small.count, fromClipboard: true)
+        s.show([pic, other], now: now); key(49); let pv = Preview(pic, strip: s, room: NSSize(width: 900, height: 700))!; s.preview = pv
+        let pw = Panel(size: pv.frame.size, keyed: false); pw.contentView = pv; ok("the big picture never takes the keys from the strip", !pw.canBecomeKey)
+        func drag(_ a: NSPoint, _ b: NSPoint) { for (t, p) in [(NSEvent.EventType.leftMouseDown, a), (.leftMouseDragged, b), (.leftMouseUp, b)] {
+            let at = pv.convert(NSPoint(x: pv.picture.minX + p.x * pv.picture.width, y: pv.picture.minY + p.y * pv.picture.height), to: nil), e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: 0, windowNumber: pw.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            t == .leftMouseDown ? pv.mouseDown(with: e) : t == .leftMouseDragged ? pv.mouseDragged(with: e) : pv.mouseUp(with: e) } }
+        ok("without a box it only says how", pills(pv).isEmpty); drag(NSPoint(x: 0.25, y: 0.25), NSPoint(x: 0.5, y: 0.5)); drag(NSPoint(x: 0.9, y: 0.9), NSPoint(x: 0.7, y: 0.6)); drag(NSPoint(x: 0.1, y: 0.1), NSPoint(x: 0.1, y: 0.1))
+        ok("dragging draws boxes, and picks the picture", s.boxes[page]?.count == 2 && s.picked == [pic] && pills(pv) == ["Add with 2 boxes ↩"] && cards(s)[0].boxes.count == 2)
+        key(51); ok("⌫ takes the last box, not your pick", s.boxes[page]?.count == 1 && s.picked == [pic] && pills(pv) == ["Add with 1 box ↩"]); s.toggle(other); ok("more pictures picked: the button counts those", pills(s).contains("Add 2 ↩")); s.toggle(other)
+        key(36); ok("Return adds it", host.log.last == "paste page"); let cache4 = tmp.appendingPathComponent("cache4"), sent = App.files([pic, other], s.boxes, chatty: true, cache: cache4)
+        ok("a copy with the box goes in, the other one as it is", sent.map(\.lastPathComponent) == ["page (1 box).png", "1.png"] && Thumbs.pixels(sent[0]) == NSSize(width: 1200, height: 800)); ok("your screenshot itself did not change", (try! Data(contentsOf: page)) == before3)
+        let seen = NSBitmapImageRep(data: try! Data(contentsOf: sent[0]))!, clean = NSBitmapImageRep(data: before3)!
+        func red(_ r: NSBitmapImageRep, _ x: Int, _ y: Int) -> Bool { r.colorAt(x: x, y: y).map { $0.redComponent > 0.85 && $0.greenComponent < 0.45 && $0.blueComponent < 0.45 } ?? false }
+        ok("the box is where you drew it", red(seen, 450, 200) && red(seen, 300, 300) && red(seen, 600, 300) && !red(seen, 450, 300) && !red(clean, 450, 200) && red(seen, 303, 180))
+        let huge = file(tmp, "huge.png", picture(2100, 2100, noise: true), age: 0, from: now), hs = Shot(url: huge, date: now, bytes: try! huge.resourceValues(forKeys: [.fileSizeKey]).fileSize!, fromClipboard: false), hb = App.files([hs], [huge: [CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3)]], chatty: true, cache: cache4)
+        ok("a big one with a box still fits T3", (try! hb[0].resourceValues(forKeys: [.fileSizeKey]).fileSize!) <= Limits.image && hb[0] != huge)
+        key(51); key(51); ok("no box left: ⌫ in the big picture still keeps your pick", s.picked == [pic] && s.boxes[page] == [] && App.files([pic], s.boxes, chatty: true, cache: cache4) == [page]); key(53); key(51); ok("outside it ⌫ starts over", s.picked.isEmpty && s.boxes.isEmpty)
+        s.show(shots, now: now); s.clear()
+
         // Shapes
         ok("tall, wide and normal keep their shape", Card.shape(NSSize(width: 390, height: 780)) == NSSize(width: 36, height: 72) && Card.shape(NSSize(width: 2000, height: 200)) == NSSize(width: 209, height: 21) && Card.shape(NSSize(width: 1600, height: 1000)) == NSSize(width: 115, height: 72))
         ok("a very thin one stays big enough to click", Card.shape(NSSize(width: 60, height: 2000)).width == 34)
@@ -210,6 +276,7 @@ enum SelfTest {
         ok("a loose card sits in the middle", App.place(size, over: full) == NSPoint(x: 750, y: 170))
         ok("never leaves the screen", App.keep(NSPoint(x: 2400, y: -90), size: size, in: full) == NSPoint(x: 1492, y: 8))
 
+        ok("your own clipboard was not touched", !((NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).contains { $0.path.contains(tmp.lastPathComponent) })
         try? fm.removeItem(at: tmp); defs.removePersistentDomain(forName: suite)
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
@@ -234,7 +301,8 @@ enum SelfTest {
             let p = strip(1016); p.toggle(shots[3]); p.toggle(shots[2]); p.toggle(shots[7]); save(p, "picked-\(d)", dark: dark)
             let n = strip(480); n.toggle(shots[1]); save(n, "narrow-\(d)", dark: dark)
             host.targetName = "Mail"; let m = strip(692, docked: false); m.toggle(shots[0]); save(m, "mail-\(d)", dark: dark); host.targetName = "T3"
-            save(App.preview(shots[0], room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark)
+            let l = strip(1016); l.look(at: shots[0]); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark)
+            l.mark(shots[0], CGRect(x: 0.2, y: 0.3, width: 0.25, height: 0.2)); l.mark(shots[0], CGRect(x: 0.6, y: 0.02, width: 0.3, height: 0.3)); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "boxes-\(d)", dark: dark); save(l, "boxes-strip-\(d)", dark: dark)
             for (n, e, ver) in [("26", Access.Era.classic, OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 0)), ("272", .device, OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)), ("273", .perApp, OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))] {
                 let g = GuideWindow(bundle: App.t3, era: e, version: ver, may: { dark }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded()
                 let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide\(n)-\(d).png"))

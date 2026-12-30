@@ -24,6 +24,7 @@ enum Limits {              // T3 Code 0.1.18: per image and per message
 final class Store {
     static let burstGap: TimeInterval = 180
     static let keepDays = 2.0
+    static let newFor: TimeInterval = 1800     // half an hour: a screenshot goes into a chat within minutes, or not at all
     static let shown = 40
 
     let savedFolder: URL
@@ -76,7 +77,7 @@ final class Store {
     func saveClipboard(png: Data, at date: Date = Date()) -> URL? {
         // The same picture copied again: one is enough, it only becomes the newest again.
         if let l = list(clipFolder, clip: true).max(by: { $0.date < $1.date }), l.bytes == png.count, (try? Data(contentsOf: l.url)) == png {
-            try? FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: l.url.path); return l.url
+            try? FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: l.url.path); forget(l); return l.url
         }
         let name = "Clipboard \(Self.stamp(date))"
         var u = clipFolder.appendingPathComponent(name + ".png"), n = 2
@@ -117,6 +118,21 @@ final class Store {
         if u.count > 400 { let live = Set(recent().map(\.url.lastPathComponent)); u = u.filter { live.contains($0.key) } }
         shots.forEach { u[$0.url.lastPathComponent] = app }
         defaults.set(u, forKey: "used")
+    }
+
+    private func forget(_ s: Shot) { if var u = defaults.dictionary(forKey: "used"), u.removeValue(forKey: s.url.lastPathComponent) != nil { defaults.set(u, forKey: "used") } }
+
+    /// New is what you took since the last one you used, and not longer than half an hour ago. Newest first, just like the list that goes in.
+    static func fresh(_ shots: [Shot], now: Date = Date(), used: (Shot) -> Bool) -> [Shot] { Array(shots.prefix { !used($0) && now.timeIntervalSince($0.date) < newFor }) }
+
+    /// Which of these did you paste in T3 yourself? T3 keeps every picture from a chat in a folder on this Mac, unchanged. Handful looks at the size first and only then compares the two files.
+    static let t3Pictures = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/attachments")
+    static func pasted(_ shots: [Shot], in folder: URL) -> [Shot] {
+        guard !shots.isEmpty else { return [] }
+        let sizes = Set(shots.map(\.bytes)), keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []).compactMap { u -> (URL, Int, Date)? in
+            guard let v = try? u.resourceValues(forKeys: keys), let n = v.fileSize, sizes.contains(n), let d = v.creationDate else { return nil }; return (u, n, d) }
+        return shots.filter { s in files.contains { $0.1 == s.bytes && $0.2 >= s.date.addingTimeInterval(-2) && FileManager.default.contentsEqual(atPath: $0.0.path, andPath: s.url.path) } }
     }
 
     // MARK: Groups

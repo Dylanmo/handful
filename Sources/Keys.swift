@@ -54,7 +54,7 @@ final class HotKeys {
 enum Shortcut: UInt32, CaseIterable {
     case open = 1, newest = 2
     var normal: Combo { self == .open ? .open : .newest }
-    var title: String { self == .open ? "Show or hide the strip" : "Add the newest screenshot to the chat, without the strip" }
+    var title: String { self == .open ? "Show or hide the strip" : "Add the newest to the chat, without the strip" }
     func combo(_ d: UserDefaults = .standard) -> Combo { (d.array(forKey: "key\(rawValue)") as? [Int]).flatMap { $0.count == 2 ? Combo(key: $0[0], mods: $0[1]) : nil } ?? normal }
     func save(_ c: Combo?, _ d: UserDefaults = .standard) { if let c, c != normal { d.set([c.key, c.mods], forKey: "key\(rawValue)") } else { d.removeObject(forKey: "key\(rawValue)") } }
 }
@@ -66,9 +66,9 @@ final class KeysWindow: NSPanel, NSWindowDelegate {
     private let note = NSTextField(wrappingLabelWithString: "")
     override var canBecomeKey: Bool { true }
 
-    static let inStrip: [(String, String)] = [("A S D F G H J K L", "Pick that screenshot. A is the newest"), ("⇧ and a letter", "Add that one straight away"), ("↩", "Add what you picked, or the newest"), ("Space", "Look closer, and close it again"),
-        ("←  →", "Walk along the row. With ⇧ you pick on the way"), ("↑", "Pick the one you are on"), ("⌘A", "Pick the whole series taken in one go"), ("⌘C", "Copy instead of add"), ("⌫", "Start over with picking. Deletes nothing"), ("Esc or ⌘W", "Close")]
-    static let mouse: [(String, String)] = [("Click", "Pick, in the order you click"), ("Double-click", "Add it straight away, with what you already picked"), ("⇧ and click", "Pick everything in between"), ("Drag", "To a chat, a folder or another app"), ("Right-click", "Keep it, or show it in Finder")]
+    static let inStrip: [(String, String)] = [("A S D F G H J K L", "Pick that one. A is the newest you have not used"), ("⇧ and a letter", "Add that one straight away"), ("↩", "Add what you picked, or the newest"), ("⇧↩", "Add everything new, since your last one"), ("Space", "Look closer, and close it again"),
+        ("←  →", "Walk along the row. With ⇧ you pick on the way"), ("↑", "Pick the one you are on"), ("⌘A", "Pick the whole series taken in one go"), ("⌘C", "Copy instead of add"), ("⌫", "Start over with picking. Deletes nothing"), ("⌫ in the big picture", "Take the last box away"), ("Esc or ⌘W", "Close")]
+    static let mouse: [(String, String)] = [("Click", "Pick, in the order you click"), ("Double-click", "Add it straight away, with what you already picked"), ("⇧ and click", "Pick everything in between"), ("Drag", "To a chat, a folder or another app"), ("Drag in the big picture", "Draw a box with a number"), ("Right-click", "Keep it, look closer, or show it in Finder")]
 
     init(changed: @escaping (Shortcut, Combo?) -> Bool, pause: @escaping (Bool) -> Void) {
         self.changed = changed; self.pause = pause
@@ -83,6 +83,7 @@ final class KeysWindow: NSPanel, NSWindowDelegate {
             b.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true; buttons[s] = b
             rows.append([b, NSTextField(labelWithAttributedString: Look.text(s.title, 13, .regular, Look.soft))])
         }
+        line("", "From another app: everything new, and T3 comes to the front")
         note.font = .systemFont(ofSize: 12); note.textColor = Look.soft; note.preferredMaxLayoutWidth = 470; let reset = NSButton(title: "Back to normal", target: self, action: #selector(normal)); reset.bezelStyle = .rounded
         let noteRow = rows.count; rows.append([note, NSGridCell.emptyContentView])
         head("While the strip is open"); Self.inStrip.forEach(line); head("With the mouse"); Self.mouse.forEach(line)

@@ -68,15 +68,27 @@ class ChatBox {
     }
     /// Quick look at the same box again: it moves when T3 opens a panel or a drawer.
     func again(done: @escaping (Spot?) -> Void) { work.async { let s = self.last.flatMap { Self.measure($0.text) }; DispatchQueue.main.async { done(s) } } }
+    /// T3 to the front, also from another space or when it is hidden. Two polite ways first, and if that takes too long the way the Dock does it.
+    func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) {
+        let pid = a.processIdentifier; a.unhide(); a.activate()
+        work.async { AXUIElementSetAttributeValue(Self.root(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
+        func look(_ n: Int) {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return done(true) }
+            if n == 60 { return done(false) }
+            if n == 10, let u = a.bundleURL { let c = NSWorkspace.OpenConfiguration(); c.activates = true; NSWorkspace.shared.openApplication(at: u, configuration: c) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(n + 1) }
+        }
+        look(0)
+    }
     /// Work with another app never on the main thread: that app may be slow to answer.
     func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { work.async { let ok = Paster.paste(into: pid); DispatchQueue.main.async { done(ok) } } }
     /// Puts the cursor in the message box, so a paste always lands in the chat. Says no when T3 shows no message box, for example in its settings.
-    func focus(_ pid: pid_t, done: @escaping (Bool) -> Void) {
+    func focus(_ pid: pid_t, seconds: Double = 1.5, done: @escaping (Bool) -> Void) {
         guard Access.may(App.t3) else { return done(false) }
         let n = stop()
         work.async {
             var ok = false
-            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, 1.5, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
+            if let t = (self.last.flatMap { Self.measure($0.text) } ?? self.search(pid, seconds, n))?.text { ok = true; AXUIElementSetAttributeValue(t, kAXFocusedAttribute as CFString, kCFBooleanTrue); usleep(70_000) }
             DispatchQueue.main.async { done(ok) }
         }
     }
