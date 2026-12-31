@@ -316,14 +316,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
         let boxes = strip?.boxes ?? [:]     // before the strip closes: what you drew goes along
-        close(); clear(); watcher.check(now: true); target = inFront()
-        let all = store.recent(), list = all.filter(Store.sure), copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
-        if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }
+        clear(); watcher.check(now: true)
+        let all = store.recent(), list = all.filter(Store.sure), copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 && store.usedIn($0) == nil } ?? false
+        if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }     // your list stays open, with what you drew
+        close(); target = inFront()
         func shut() -> Bool { guard store.blocked else { return false }; say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true); return true }
         guard !all.isEmpty else { if !shut() { say("No screenshots yet") }; return }
         // Never one that you used already: that is not new, and you would not see that it went in again
-        let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
-        guard !shots.isEmpty else { if !shut() { say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }; return }
+        let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil || boxes[$0.url] != nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
+        guard !shots.isEmpty else {
+            let other = all.first.map { !Store.sure($0) && store.usedIn($0) == nil } ?? false     // there, but macOS did not mark it as a screenshot
+            if !shut() { say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick \(other ? "the newest picture" : "an older one").") }; return }
         if inside { paste(shots, boxes: boxes) } else { bring(shots, boxes: boxes) }
     }
 
@@ -350,7 +353,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         capture(to) { [weak self] in
             guard let self else { return }; self.shooting = false; defer { try? FileManager.default.removeItem(at: to) }
             guard let png = try? Data(contentsOf: to), !png.isEmpty else { return }
-            guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("Couldn't save the screenshot. Try again.") }
+            guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("Couldn't save the screenshot. Try again.", stay: true) }
             self.fresh()
             if let c = straight { self.bring([s], self.opened(c).map { .chat($0, c) } ?? .closed(c)) }
             else if choose { self.pick([s], taken: true) { self.offer(s, to: $0) } }

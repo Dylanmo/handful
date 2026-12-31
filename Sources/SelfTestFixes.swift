@@ -20,12 +20,13 @@ extension SelfTest {
 
         do { let d = Desk("floats"); _ = saved(d, "previous.png", 90); d.app.floats = { true }; d.may = [me, "T3", "Claude"]
             for f in [t3, nil] as [ChatApp?] { d.front = f; d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("NW-03: new screenshot not saved yet, \(f == nil ? "from another app" : "in an AI app"): the one before it is not added, and it says so", d.box.got.isEmpty && d.copied == 0 && d.said.count == 1 && d.said[0].contains("not saved yet") && d.said[0].contains("⌥⇧S")); d.reset() }
-            d.front = t3; d.store.saveClipboard(png: picture(77, 60)); d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("NW-03: one that you copied a moment ago is there already, so it goes in", d.box.got.count == 1 && d.said.isEmpty); d.end()
+            d.front = t3; d.store.saveClipboard(png: picture(77, 60)); d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("NW-03: one that you copied a moment ago is there already, so it goes in", d.box.got.count == 1 && d.said.isEmpty); d.reset()
+            d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("NW-03: copied a moment ago but used already: the new one is still waited for", d.box.got.isEmpty && d.said.first?.contains("not saved yet") == true); d.end()
             func w(_ p: Int, _ size: Double, _ alpha: Double = 1) -> [String: Any] { [kCGWindowOwnerPID as String: pid_t(p), kCGWindowLayer as String: 101, kCGWindowAlpha as String: alpha, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: size, height: size).dictionaryRepresentation] }
             ok("NW-03: only something you can see of macOS's own screenshot tool counts", App.shown([w(4, 900), w(5, 160)], 5) && !App.shown([w(4, 900), w(5, 160, 0), w(5, 1)], 5) && !App.shown([], 5)) }
 
         do { let d = Desk("download"); d.may = [me, "T3"]; _ = file(d.store.savedFolder, "private.png", picture(70, 50), age: 5, from: Date())
-            for f in [t3, nil] as [ChatApp?] { d.front = f; d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-04: a downloaded picture in the screenshot folder is not added, \(f == nil ? "from another app" : "in an AI app")", d.box.got.isEmpty && d.copied == 0 && d.said.first?.hasPrefix("No new screenshots.") == true); d.reset() }
+            for f in [t3, nil] as [ChatApp?] { d.front = f; d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-04: a downloaded picture in the screenshot folder is not added, \(f == nil ? "from another app" : "in an AI app")", d.box.got.isEmpty && d.copied == 0 && d.said == ["No new screenshots. Press ⌥S to pick the newest picture."]); d.reset() }
             _ = saved(d, "real.png", 30); d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("ADD-04: the real screenshot next to it is, and the strip shows both", d.box.got == [["real"]] && d.store.recent().count == 2); d.end() }
 
         do { let h = Host(), pics = [1.0, 2, 3].map { Shot(url: tmp.appendingPathComponent("p\($0).png"), date: Date().addingTimeInterval(-60 * $0), bytes: 1, fromClipboard: true) }; h.readsFolder = false
@@ -55,6 +56,11 @@ extension SelfTest {
             d.may = [me, "T3", "Claude"]; for (i, f) in ([t3, nil] as [ChatApp?]).enumerated() { let a = saved(d, "in\(i).png", 9 - Double(i)); d.front = f; draw(a); d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("NEW-03: ⌥⇧S with the strip open, \(f == nil ? "from another app" : "in an AI app"): the box goes along", d.box.got == [["in\(i) (1 box)"]] && d.app.strip == nil); spin(1.7); d.reset() }
             d.may = []; for (i, f) in ([t3, nil] as [ChatApp?]).enumerated() { let a = saved(d, "copy\(i).png", 5 - Double(i)); d.front = f; draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: copied instead, \(f == nil ? "from another app" : "in an AI app"): the same", onBoard() == "copy\(i) (1 box).png"); d.reset() }
             d.open = [:]; let a = saved(d, "shut.png", 1); draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: no app open: the same", onBoard() == "shut (1 box).png"); d.end() }
+
+        do { let d = Desk("redrawn", here: [t3]), a = saved(d, "a.png", 5); d.may = [me, "T3"]; d.front = t3; d.store.markUsed([a], app: "T3")
+            let p = Panel(size: NSSize(width: 900, height: Strip.height)), v = Strip(width: 900, host: d.app); v.show([a]); v.mark(a, CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)); d.app.panel = p; d.app.strip = v
+            d.app.floats = { true }; d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: ⌥⇧S refused while a screenshot is pending: the list stays open with your box", d.app.strip === v && d.box.got.isEmpty); d.reset()
+            d.app.floats = { false }; d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("NEW-03: a box on a used screenshot makes it go in again, with the box", d.box.got == [["a (1 box)"]]); d.end() }
 
         do { let d = Desk("lying"), a = saved(d, "a.png", 5), v = Strip(width: 900, host: d.app); v.show([a]); v.mark(a, CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)); d.app.panel = Panel(size: v.frame.size); d.app.strip = v; d.app.copy([a]); d.wait { !d.said.isEmpty }
             let u = (d.board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first, two = Date().addingTimeInterval(7200); d.app.tidy(now: two); ok("CB-16: two hours later the copy with your box is still on the clipboard, and still there", u?.lastPathComponent == "a (1 box).png" && fm.fileExists(atPath: u!.path))
