@@ -502,8 +502,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private static func above(_ f: NSRect, in s: NSRect) -> Bool { let up = s.maxY - f.maxY, down = f.minY - s.minY; return up >= 320 || up >= down }
     static func room(_ f: NSRect, in s: NSRect) -> NSSize { NSSize(width: min(1100, s.width * 0.7), height: (above(f, in: s) ? s.maxY - f.maxY : f.minY - s.minY) - 14 - 24) }
     static func beside(_ f: NSRect, _ z: NSSize, in s: NSRect) -> NSPoint { NSPoint(x: min(max(f.midX - z.width / 2, s.minX + 8), s.maxX - z.width - 8), y: above(f, in: s) ? f.maxY + 14 : f.minY - 14 - z.height) }
-    /// Long enough to read. With `stay` there is something to do that you did not plan on: ten seconds, or until the next thing you do with Handful.
-    static func time(_ s: String, stay: Bool) -> Double { stay ? 10 : max(3, 1.5 + 0.3 * Double(s.split(separator: " ").count)) }
+    /// Long enough to read. With `stay`, or when it asks you to press something, there is something to do: ten seconds, or until the next thing you do with Handful.
+    static func time(_ s: String, stay: Bool) -> Double { stay || s.range(of: "press ", options: .caseInsensitive) != nil ? 10 : max(3, 1.5 + 0.3 * Double(s.split(separator: " ").count)) }
     func hush() { toast?.orderOut(nil); toast = nil }
     func say(_ s: String, stay: Bool = false) {
         if let onSay { return onSay(s) }

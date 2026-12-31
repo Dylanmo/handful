@@ -87,6 +87,8 @@ extension SelfTest {
         do { let d = Desk("told"), m = d.app.model; ok("ADD-01: Settings, Apps says that copied pictures are saved, and where to turn it off", m.part == .apps && m.saving == "Handful also saves pictures you copy, for 2 days. To turn this off, go to Settings, Screenshots."); d.app.choices.days = 1; ok("ADD-01: with your own number of days", m.saving?.contains("for 1 day.") == true)
             let with = NSHostingView(rootView: SettingsRoot(m: m)).fittingSize.height; d.app.choices.saves = false; let without = NSHostingView(rootView: SettingsRoot(m: m)).fittingSize.height; ok("ADD-01: the line is in the window (\(Int(with)) high), and gone when saving is off", m.saving == nil && with - without > 15); d.end() }
 
+        ok("“Press ⌘V” stays 10 seconds, whatever way it was copied", [App.copied(1, of: 1), App.copied(3, of: 3), App.copied(1, of: 2), App.closed("Claude"), App.noneOpen, App.refused("Claude"), App.noBox].allSatisfy { App.time($0, stay: false) == 10 } && App.time("Added to T3 Code.", stay: false) == 3)
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

@@ -358,7 +358,7 @@ enum SelfTest {
         // Which macOS, which advice
         func v(_ a: Int, _ b: Int) -> OperatingSystemVersion { OperatingSystemVersion(majorVersion: a, minorVersion: b, patchVersion: 0) }
         ok("macOS 15 and 26, 27.0 to 27.2, and from 27.3: three different pages", [v(15, 4), v(26, 6)].allSatisfy { Access.era($0) == .classic } && [v(27, 0), v(27, 2)].allSatisfy { Access.era($0) == .device } && [v(27, 3), v(27, 10), v(28, 0)].allSatisfy { Access.era($0) == .perApp } && [Access.Era.classic, .device, .perApp].map(Access.page) == ["Accessibility", "Device Control and Data Access", "System & App Protection Override"])
-        ok("a message stays long enough to read it", App.time("Copied. Press ⌘V to paste.", stay: false) == 3 && App.time("one two three four five six seven eight nine ten", stay: false) == 4.5 && App.time("Copied. Choose a chat, then press ⌘V.", stay: true) == 10)
+        ok("a message stays long enough to read it", App.time("No screenshots yet", stay: false) == 3 && App.time("one two three four five six seven eight nine ten", stay: false) == 4.5 && App.time("Copied. Choose a chat, then press ⌘V.", stay: true) == 10)
         ok("one copied, more copied, and fewer than you picked", App.copied(1, of: 1) == "Copied. Press ⌘V to paste." && App.copied(3, of: 3) == "3 copied. Press ⌘V to paste them." && App.copied(1, of: 2) == "1 of 2 copied. Press ⌘V to paste.")
         ok("a long picture in parts, and too many for one message", App.copied(4, of: 1) == "4 copied. Press ⌘V to paste them. A long picture is in parts.")
 
