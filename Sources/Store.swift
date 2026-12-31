@@ -56,6 +56,9 @@ final class Store {
         return Array(all.sorted { $0.date > $1.date }.prefix(Self.shown))
     }
 
+    /// macOS can say no to the Desktop, Documents or iCloud. An empty list then does not mean that there are no screenshots.
+    var blocked: Bool { do { _ = try FileManager.default.contentsOfDirectory(atPath: savedFolder.path); return false } catch { return (error as NSError).code == NSFileReadNoPermissionError } }
+
     /// macOS marks its own screenshots. On the Desktop (the standard place) other pictures lie around too, so there only marked ones count.
     static func marked(_ u: URL) -> Bool { getxattr(u.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 }
 

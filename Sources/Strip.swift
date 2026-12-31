@@ -1,7 +1,6 @@
 import AppKit
 
 protocol StripHost: AnyObject {
-    var targetName: String { get }
     var pastes: Bool { get }        // false: this app gets a copy, and the user presses ⌘V
     func paste(_ shots: [Shot])
     func copy(_ shots: [Shot])
@@ -11,6 +10,8 @@ protocol StripHost: AnyObject {
     var peeking: Bool { get }
     func close()
     func usedIn(_ s: Shot) -> String?
+    func kept(_ s: Shot) -> Bool
+    var readsFolder: Bool { get }    // false: macOS does not let Handful look in the screenshot folder
     func menu(for s: Shot) -> NSMenu
     func showKeys()
 }
@@ -43,7 +44,7 @@ final class Pill: NSView {
     override func mouseUp(with e: NSEvent) { alphaValue = 1; if bounds.contains(convert(e.locationInWindow, from: nil)) { action() } }
 }
 
-/// "[A] to [L] picks": keys drawn as little keycaps, with words between them.
+/// "Pick: [A] to [L]": keys drawn as little keycaps, with words between them.
 final class KeyHint: NSView {
     enum Part { case key(String), word(String) }
     private let parts: [Part]
@@ -257,7 +258,10 @@ final class Strip: NSView {
             }
             x = max(cx - 9, end) + 18
         }
-        if shots.isEmpty { let l = NSTextField(labelWithAttributedString: Look.text("No screenshots yet. Take one and it shows up here.", 13, .regular, Look.soft)); l.sizeToFit(); l.setFrameOrigin(NSPoint(x: 13, y: 26)); row.addSubview(l) }
+        if shots.isEmpty {
+            let l = NSTextField(labelWithAttributedString: Look.text(host.readsFolder ? "No screenshots yet. Take one and it shows up here." : "Handful can't read your screenshot folder.", 13, .regular, Look.soft)); l.sizeToFit(); l.setFrameOrigin(NSPoint(x: 13, y: 26)); row.addSubview(l)
+            if !host.readsFolder { let b = Pill("Allow in System Settings", link: true) { NSWorkspace.shared.open(Access.filesSettings) }; b.setFrameOrigin(NSPoint(x: l.frame.maxX, y: l.frame.midY - b.frame.height / 2)); row.addSubview(b) }
+        }
         row.frame = NSRect(x: 0, y: 0, width: max(x + 18, scroll.bounds.width), height: 106)
         focus = on.flatMap { all.firstIndex(of: $0) } ?? 0; walked = on != nil; update()
     }
@@ -271,15 +275,15 @@ final class Strip: NSView {
         head.subviews.forEach { $0.removeFromSuperview() }
         let t = NSTextField(labelWithAttributedString: Look.text("Screenshots", 13, .semibold)); t.sizeToFit(); t.setFrameOrigin(NSPoint(x: 12, y: (42 - t.frame.height) / 2)); head.addSubview(t)
         guard !cards.isEmpty else { return }
-        let keys = Pill("Keys") { [weak self] in self?.host.showKeys() }
+        let keys = Pill("Shortcuts") { [weak self] in self?.host.showKeys() }
         var views: [NSView], room = bounds.width - t.frame.maxX - 24
         if picked.isEmpty {
             let does = host.pastes ? "adds " : "copies "; views = []
-            if !lettered.isEmpty { views.append(KeyHint([.key("A")] + (lettered.count > 1 ? [.word("to"), .key(Self.letters[lettered.count - 1].1)] : []) + [.word("picks")])) }
-            views.append(KeyHint(ready == nil ? [.word("Nothing new since your last one")] : [.key("↩"), .word(does + (focus == 0 && !used.contains(all[0].url) ? "the newest" : "this one"))]))
+            if !lettered.isEmpty { views.append(KeyHint([.word("Pick:"), .key("A")] + (lettered.count > 1 ? [.word("to"), .key(Self.letters[lettered.count - 1].1)] : []))) }
+            views.append(KeyHint(ready == nil ? [.word("Nothing new")] : [.key("↩"), .word(does + (focus == 0 && !used.contains(all[0].url) ? "the newest" : "this one"))]))
             views.append(keys); if fresh.count > 1 { views.append(Pill("\(host.pastes ? "Add" : "Copy") \(fresh.count) new ⇧↩", tint: true) { [weak self] in self?.addNew() }) }
         } else {
-            let app = host.targetName, name = !host.pastes ? "Copy \(picked.count) ↩" : app == "T3" ? "Add \(picked.count) ↩" : "Paste \(picked.count) in \(app) ↩"
+            let name = "\(host.pastes ? "Add" : "Copy") \(picked.count) ↩"
             views = [keys, Pill("Clear") { [weak self] in self?.clear() }, Pill("Copy") { [weak self] in self.map { $0.host.copy($0.picked) } }, Pill(name, hot: true) { [weak self] in self.map { $0.host.paste($0.picked) } }]
             if !host.pastes { views.remove(at: 2) }     // one Copy is enough
         }
@@ -317,7 +321,7 @@ final class Strip: NSView {
     private func unmark() { guard let s = looking, boxes[s.url]?.popLast() != nil else { return }; update(); preview?.refresh() }
     private var shown: [Shot] { guard let s = looking, !picked.contains(s) else { return picked }; return picked + [s] }
     func addShown() { host.paste(shown) }
-    /// The button under the big picture. With more pictures picked they all go along, so then it counts those.
+    /// The button under the large picture. With more pictures picked they all go along, so then it counts those.
     func addsShown(_ n: Int) -> String { "\(host.pastes ? "Add" : "Copy") \(shown.count < 2 ? "with \(Marks.name(n))" : "\(shown.count)") ↩" }
 
     // MARK: Keys
