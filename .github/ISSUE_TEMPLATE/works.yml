@@ -6,7 +6,7 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: The lines from Handful
+      label: Versions and settings (one command gives you these)
       description: |
         Paste this in Terminal and copy the answer. It has only versions and settings in it.
         `open -n -g -a Handful --args --status /tmp/handful.txt; sleep 2; cat /tmp/handful.txt`

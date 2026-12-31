@@ -58,7 +58,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         watcher.onPicture = { [weak self] png in guard let self, self.store.saveClipboard(png: png) != nil else { return }; self.fresh() }
         watcher.start(); tidy(); watch(store.savedFolder) { [weak self] in self?.fresh() }; findPasted(); Thumbs.warm(store.recent())
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.tidy() }
-        for s in Shortcut.allCases where !bind(s) { say("\(s.combo().label) is already used by another app") }
+        for s in Shortcut.allCases where !bind(s) { say("Another app uses \(s.combo().label). Choose other keys in Keyboard Shortcuts.", stay: true) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let b = a.bundleIdentifier, ChatApp.of(b) != nil { self?.lastChat = b; self?.chat.wake(a.processIdentifier, b) }
         }
@@ -95,14 +95,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         func add(_ t: String, _ a: Selector?, on: Bool? = nil, to n: NSMenu? = nil, tag: Int = 0) { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.tag = tag; if let on { i.state = on ? .on : .off } }
-        add("Show screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("Add the newest to the chat   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Screenshot into the chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu)); add("Screenshot, then choose the chat   \(Shortcut.choose.combo().label)", #selector(chooseFromMenu))
-        add("Keyboard shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
-        // Only the chat apps on this Mac. Without the OK everything still works: it copies, and you press ⌘V.
-        for (n, c) in ChatApp.all.enumerated() { guard let b = c.here() else { continue }; let may = Access.may(b); add(may ? "Adds to \(c.name) for you" : "Let Handful add to \(c.name)…", may ? nil : #selector(allow), on: may, tag: n) }
-        add("Open at login", #selector(login), on: SMAppService.mainApp.status == .enabled)
+        // The same names as in the shortcuts window and the README. ⌥⇧S does something else in T3 than from another app, so its name says which
+        add("Show Screenshots   \(Shortcut.open.combo().label)", #selector(openFromMenu)); add("\(known(inFront()) != nil ? "Add Newest Screenshot" : "Add New Screenshots")   \(Shortcut.newest.combo().label)", #selector(newestFromMenu)); add("Take Screenshot, Add to Chat   \(Shortcut.shoot.combo().label)", #selector(shootFromMenu)); add("Take Screenshot, Choose Chat   \(Shortcut.choose.combo().label)", #selector(chooseFromMenu))
+        add("Keyboard Shortcuts…", #selector(keysFromMenu)); m.addItem(.separator())
+        // Only the AI apps on this Mac. Without permission everything still works: it copies, and you press ⌘V.
+        for (n, c) in ChatApp.all.enumerated() { guard let b = c.here() else { continue }; let may = Access.may(b); add(may ? "Handful Can Add to \(c.full)" : "Let Handful Add to \(c.full)…", may ? nil : #selector(allow), on: may, tag: n) }
+        add("Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         let look = NSMenu(); for (n, t) in ["Same as the Mac", "Light", "Dark"].enumerated() { add(t, #selector(setLook), on: prefs.integer(forKey: "look") == n, to: look, tag: n) }
-        let l = m.addItem(withTitle: "Look", action: nil, keyEquivalent: ""); l.submenu = look
-        add("Clipboard screenshots in Finder", #selector(showFolder)); m.addItem(.separator())
+        let l = m.addItem(withTitle: "Appearance", action: nil, keyEquivalent: ""); l.submenu = look
+        add("Show Handful's Pictures in Finder", #selector(showFolder)); m.addItem(.separator())
         m.addItem(withTitle: "Quit Handful", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
     @objc private func openFromMenu() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.open() } }
@@ -120,7 +121,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     @objc private func showFolder() { NSWorkspace.shared.activateFileViewerSelecting([store.clipFolder]) }
     @objc private func setLook(_ i: NSMenuItem) { prefs.set(i.tag, forKey: "look"); applyLook() }
     private func applyLook() { NSApp.appearance = [nil, NSAppearance(named: .aqua), NSAppearance(named: .darkAqua)][min(2, prefs.integer(forKey: "look"))] }
-    @objc private func login() { do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() } catch { say("macOS did not allow that") } }
+    @objc private func login() { do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() } catch { say("Couldn't change Open at Login. Look in System Settings, General, Login Items.", stay: true) } }
 
     private func tidy() { store.tidy(); Store.tidyCopies(cache) }
 
@@ -140,7 +141,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func findPasted(done: @escaping () -> Void = {}) {
         watch(sent) { [weak self] in self?.findPasted() }
         let left = store.recent().filter { store.usedIn($0) == nil }, sent = sent
-        looking.async { [cache] in let hit = Store.pasted(left, in: sent, copies: cache); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh() }; done() } }
+        looking.async { [cache] in let hit = Store.pasted(left, in: sent, copies: cache); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh(); self.hush() }; done() } }
     }
     private let looking = DispatchQueue(label: "handful.pasted", qos: .utility)
     private func fresh() { let r = store.recent(); Thumbs.warm(r); if let s = strip, s.dragging.isEmpty { s.show(r) } }
@@ -157,7 +158,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func open() {
         guard panel == nil else { return }
-        watcher.check(now: true); findPasted(); target = inFront()
+        hush(); if guide?.allowed == true { guide?.close() }
+        watcher.check(now: true); findPasted(); watch(store.savedFolder) { [weak self] in self?.fresh() }; target = inFront()
         let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, id = target?.bundleIdentifier ?? "", docks = self.known(target)?.box != nil && may(id), known = docks ? remembered(win) : nil
         let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
         let s = Strip(width: size.width, host: self); s.docked = known != nil; s.show(store.recent())
@@ -244,11 +246,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         return app.map { Store.fitted(s, for: $0, cache: cache) } ?? s.map(\.url)
     }
     /// Thrown away while the strip was open.
-    static func lost(_ n: Int) -> String { n == 1 ? "That screenshot is gone" : "Those screenshots are gone" }
+    static func lost(_ n: Int) -> String { n == 1 ? "That screenshot was moved or deleted." : "Those screenshots were moved or deleted." }
+    static func copied(_ n: Int, of all: Int) -> String { n < all ? "\(n) of \(all) copied. Press ⌘V to paste." : n == 1 ? "Copied. Press ⌘V to paste." : "\(n) copied. Press ⌘V to paste them.\(n > all ? " A long picture is in parts." : "")" }
     func usedIn(_ s: Shot) -> String? { store.usedIn(s) }
 
+    var readsFolder: Bool { !store.blocked }
+    func kept(_ s: Shot) -> Bool { store.isKept(s) }
+
     func copy(_ shots: [Shot]) { copy(shots, "") }
-    private func copy(_ shots: [Shot], _ why: String) {
+    /// `instead` is what it says when copying was not the plan: what happened, and what to do now.
+    private func copy(_ shots: [Shot], _ instead: String) {
         let boxes = strip?.boxes ?? [:], app = fits, cache = cache
         close()     // first, because a big picture with boxes needs a moment
         work.async {
@@ -256,17 +263,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             DispatchQueue.main.async {
                 guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }      // your clipboard stays as it is
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
-                self.say("\(why)\(urls.count) copied. Press ⌘V to paste \(urls.count == 1 ? "it" : "them").\(urls.count > shots.count ? " A long picture is in parts." : "")\(app?.note(urls.count) ?? "")")
+                self.say(instead.isEmpty ? Self.copied(urls.count, of: shots.count) + (app?.note(urls.count) ?? "") : instead, stay: !instead.isEmpty)
             }
         }
     }
     /// The newest one goes straight into the chat, without the strip. From another app T3 comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
-        close(); watcher.check(now: true); target = inFront()
-        let list = store.recent(); guard let s = list.first else { say("No screenshots yet"); return }
+        close(); hush(); watcher.check(now: true); target = inFront()
+        let list = store.recent(); guard let s = list.first else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
         if known(target) != nil { return paste([s]) }
         let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
-        guard !shots.isEmpty else { return say("Nothing new since your last one") }
+        guard !shots.isEmpty else { return say("No new screenshots to add.") }
         bring(shots)
     }
 
@@ -284,28 +291,29 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// With `choose` it does not go into the chat that is open: it is copied, and T3 comes with its search, for another chat or a new one.
     func shoot(choose: Bool = false) {
         guard !shooting else { return }
-        close(); watcher.check(now: true); target = inFront()
+        close(); hush(); watcher.check(now: true); target = inFront()
         guard mayShoot() else {
             let again = prefs.bool(forKey: "askedShoot"); prefs.set(true, forKey: "askedShoot"); askShoot(again)
-            return say(again ? "Switch on Handful on this page, then press \((choose ? Shortcut.choose : .shoot).combo(prefs).label) again" : "macOS asks once if Handful may take screenshots")
+            return say("\(again ? "Turn on Handful in this list" : "macOS now asks about screen recording. Turn on Handful"), then press \((choose ? Shortcut.choose : .shoot).combo(prefs).label) again.", stay: true)
         }
         let to = FileManager.default.temporaryDirectory.appendingPathComponent("handful-\(UUID().uuidString).png"); shooting = true
         capture(to) { [weak self] in
             guard let self else { return }; self.shooting = false; defer { try? FileManager.default.removeItem(at: to) }
             guard let png = try? Data(contentsOf: to), !png.isEmpty else { return }
-            guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("The screenshot could not be saved") }
+            guard let u = self.store.saveClipboard(png: png), let s = self.store.recent().first(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return self.say("Couldn't save the screenshot. Try again.") }
             self.fresh(); choose ? self.offer(s) : self.bring([s])
         }
     }
     /// On the clipboard to stay, because you paste it yourself once you are in the right chat. That paste is what marks it as used.
     private func offer(_ s: Shot) {
-        guard let to = destination() else { copy([s], hasT3() ? "T3 is not open. " : ""); return }
+        guard let to = destination() else { return copy([s], none) }
+        let name = to.chat.full
         ready([s], for: to.chat) { _ in
-            if to.app.bundleIdentifier != "com.openai.chat", let l = to.chat.fresh.flatMap(URL.init(string:)), self.link(l) { return self.say("Copied. A new chat in \(to.chat.name): press ⌘V.") }
+            if to.app.bundleIdentifier != "com.openai.chat", let l = to.chat.fresh.flatMap(URL.init(string:)), self.link(l) { return self.say("Copied. Press ⌘V in the new \(name) chat.", stay: true) }
             self.chat.raise(to.app) { ok in
-                guard ok else { return self.say("\(to.chat.name) did not come to the front. 1 copied. Press ⌘V to paste it.") }
-                guard to.chat == .t3 else { return self.say("Copied. Go to a chat, then press ⌘V.") }
-                self.chat.search(to.app.processIdentifier) { self.say($0 ? "Copied. Choose a chat, then press ⌘V." : "Copied. Go to a chat, then press ⌘V.") }
+                guard ok else { return self.say(Self.away(name), stay: true) }
+                guard to.chat == .t3 else { return self.say("Copied. Go to a chat, then press ⌘V.", stay: true) }
+                self.chat.search(to.app.processIdentifier) { self.say($0 ? "Copied. Choose a chat, then press ⌘V." : "Copied. Go to a chat, then press ⌘V.", stay: true) }
             }
         }
     }
@@ -321,21 +329,30 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         }
     }
 
+    // Each time the pictures are on the clipboard already, so ⌘V is all that is left to do.
+    static func closed(_ n: String) -> String { "\(n) is not open. Open it, then press ⌘V." }
+    static func away(_ n: String) -> String { "Couldn't switch to \(n). Go there and press ⌘V." }
+    static func left(_ n: String) -> String { "\(n) didn't stay in front. Go there and press ⌘V." }
+    static func refused(_ n: String) -> String { "Couldn't paste into \(n). Click in the message box, then press ⌘V." }
+    static let noBox = "No message box found. Open a chat, then press ⌘V.", noCursor = "Not added yet. Click in the message box, then press ⌘V.", changed = "Not added: the clipboard changed. Try again."
+    /// No AI app is open. Somebody who never had T3 Code does not see its name.
+    private var none: String { hasT3() ? Self.closed(ChatApp.t3.full) : "" }
+
     var link: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var hasT3: () -> Bool = { ChatApp.t3.here() != nil }
-    /// Into the chat you used last, wherever you are now. Without the OK for that app it still comes to the front, and you press ⌘V.
+    /// Into the AI app you used last, wherever you are now. Without permission for that app it still comes to the front, and you press ⌘V.
     private func bring(_ shots: [Shot]) {
-        guard let to = destination() else { return copy(shots, hasT3() ? "T3 is not open. " : "") }
-        let name = to.chat.name
+        guard let to = destination() else { return copy(shots, none) }
+        let name = to.chat.name, full = to.chat.full
         guard may(to.app.bundleIdentifier ?? Self.t3) else {
-            if to.chat == .t3 { copy(shots); if !asked { asked = true; showGuide() }; return }
+            if to.chat == .t3 { copy(shots, "Copied. Go to T3 Code and press ⌘V."); if !asked { asked = true; showGuide() }; return }
             return ready(shots, for: to.chat) { n in
                 self.store.markUsed(shots, app: name)
-                self.chat.raise(to.app) { ok in self.say("\(ok ? "" : "\(name) did not come to the front. ")\(n) copied. Press ⌘V to paste \(n == 1 ? "it" : "them").\(to.chat.note(n))") }
+                self.chat.raise(to.app) { ok in self.say(ok ? Self.copied(n, of: shots.count) + to.chat.note(n) : Self.away(full), stay: !ok) }
             }
         }
         chat.raise(to.app) { [weak self] ok in
-            guard let self else { return }; guard ok else { return self.copy(shots, "\(name) did not come to the front. ") }
+            guard let self else { return }; guard ok else { return self.copy(shots, Self.away(full)) }
             self.target = to.app; self.send(shots, to: to.app.processIdentifier, name, chatty: to.chat == .t3, seconds: 4, back: to.app)
         }
     }
@@ -359,22 +376,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ app: ChatApp?, _ bundle: String?, _ seconds: Double, _ back: NSRunningApplication?) {
         guard !urls.isEmpty else { return say(Self.lost(shots.count)) }
         watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
-        func yours(_ why: String = "") { loan.leave(turn); say("\(why)\(urls.count) copied. Press ⌘V to paste.") }
-        var back = back
+        func yours(_ why: String) { guard loan.has(turn) else { return say(Self.changed, stay: true) }; loan.leave(turn); say(why, stay: true) }     // "press ⌘V" only while our pictures are still on it
+        var back = back; let full = app?.full ?? name
         func press() {
             // Another app took the front back? Once more, but only when it was Handful that brought T3 there
-            if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("\(name) lost the front, once more"); return chat.raise(t) { $0 ? into() : yours("\(name) did not stay in front. ") } }
-            guard let pid, inFront()?.processIdentifier == pid, loan.has(turn) else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing"), clipboard still ours \(loan.has(turn))"); return yours() }
+            if let t = back, loan.has(turn), inFront()?.processIdentifier != pid { back = nil; chat.trace("\(name) lost the front, once more"); return chat.raise(t) { $0 ? into() : yours(Self.left(full)) } }
+            guard loan.has(turn) else { chat.trace("not pasted: the clipboard is not ours any more"); return yours("") }
+            guard let pid, inFront()?.processIdentifier == pid else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing")"); return yours(Self.left(full)) }
             chat.paste(into: pid) { ok in
                 self.store.markUsed(shots, app: name); if ok, let n = app?.note(urls.count), !n.isEmpty { self.say(String(n.dropFirst())) }
-                guard ok else { self.chat.trace("not pasted: T3's Paste did not answer"); return yours() }
+                guard ok else { self.chat.trace("not pasted: the Paste of \(name) did not answer"); return yours(Self.refused(full)) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }
         func into() {
             guard let app, let pid else { return press() }
-            if app == .t3 { chat.focus(pid, seconds: seconds) { $0 ? press() : yours("No message box here. ") } }
-            else { chat.typing(pid, bundle ?? "") { $0 ? press() : yours("Click in the message box first. ") } }      // never into nothing: the pictures stay on the clipboard
+            if app == .t3 { chat.focus(pid, seconds: seconds) { $0 ? press() : yours(Self.noBox) } }
+            else { chat.typing(pid, bundle ?? "") { $0 ? press() : yours(Self.noCursor) } }      // never into nothing: the pictures stay on the clipboard
         }
         into()
     }
@@ -383,8 +401,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func menu(for s: Shot) -> NSMenu {
         let m = NSMenu()
         func add(_ t: String, _ a: Selector) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.representedObject = s.url }
-        if s.fromClipboard { store.isKept(s) ? { m.addItem(withTitle: "Kept", action: nil, keyEquivalent: "") }() : add("Keep (otherwise gone after 2 days)", #selector(keepShot)) }
-        add("Look closer", #selector(closer)); add("Show in Finder", #selector(reveal)); return m
+        if s.fromClipboard { store.isKept(s) ? { m.addItem(withTitle: "Kept", action: nil, keyEquivalent: "") }() : add("Keep (Otherwise in the Trash After 2 Days)", #selector(keepShot)) }
+        add("Look Closer", #selector(closer)); add("Show in Finder", #selector(reveal)); return m
     }
     @objc private func keepShot(_ i: NSMenuItem) { if let u = i.representedObject as? URL, let s = store.recent().first(where: { $0.url == u }), let k = store.keep(s) { strip?.moved(s, to: k); strip?.show(store.recent()) } }
     @objc private func closer(_ i: NSMenuItem) { if let u = i.representedObject as? URL, let s = strip, let x = s.all.first(where: { $0.url == u }) { s.look(at: x) } }
@@ -403,13 +421,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private static func above(_ f: NSRect, in s: NSRect) -> Bool { let up = s.maxY - f.maxY, down = f.minY - s.minY; return up >= 320 || up >= down }
     static func room(_ f: NSRect, in s: NSRect) -> NSSize { NSSize(width: min(1100, s.width * 0.7), height: (above(f, in: s) ? s.maxY - f.maxY : f.minY - s.minY) - 14 - 24) }
     static func beside(_ f: NSRect, _ z: NSSize, in s: NSRect) -> NSPoint { NSPoint(x: min(max(f.midX - z.width / 2, s.minX + 8), s.maxX - z.width - 8), y: above(f, in: s) ? f.maxY + 14 : f.minY - 14 - z.height) }
-    func say(_ s: String) {
+    /// Long enough to read. With `stay` there is something to do that you did not plan on: ten seconds, or until the next thing you do with Handful.
+    static func time(_ s: String, stay: Bool) -> Double { stay ? 10 : max(3, 1.5 + 0.3 * Double(s.split(separator: " ").count)) }
+    func hush() { toast?.orderOut(nil); toast = nil }
+    func say(_ s: String, stay: Bool = false) {
         if let onSay { return onSay(s) }
-        toast?.orderOut(nil)
+        hush()
         let l = NSTextField(labelWithAttributedString: Look.text(s, 14, .medium)); l.sizeToFit()
         let v = Plate(NSSize(width: l.frame.width + 32, height: 42), radius: 12); l.setFrameOrigin(NSPoint(x: 16, y: (42 - l.frame.height) / 2)); v.addSubview(l)
         let p = Panel(size: v.frame.size); p.contentView = v; p.ignoresMouseEvents = true
         let f = NSScreen.main?.frame ?? .zero; p.setFrameOrigin(NSPoint(x: f.midX - v.frame.width / 2, y: f.minY + 260)); p.orderFrontRegardless(); toast = p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self, weak p] in p?.orderOut(nil); if self?.toast === p { self?.toast = nil } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.time(s, stay: stay)) { [weak self, weak p] in p?.orderOut(nil); if self?.toast === p { self?.toast = nil } }
     }
 }

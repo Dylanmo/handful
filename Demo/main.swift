@@ -3,9 +3,9 @@ import AppKit
 // Draws the pictures in docs/ : the moving one, the strip in light and dark, the permission window and the picture for shared links.
 // The strip is the real one. The screenshots in it are made up, and the chat window around it is only a drawing.
 final class Host: StripHost {
-    var targetName = "T3", pastes = true, peeking = false
+    var pastes = true, peeking = false, readsFolder = true
     func paste(_ s: [Shot]) {}; func copy(_ s: [Shot]) {}; func dropped(_ s: [Shot]) {}; func files(for s: [Shot]) -> [URL] { s.map(\.url) }
-    func peek(_ s: Shot?) {}; func close() {}; func usedIn(_ s: Shot) -> String? { s.url.lastPathComponent == "report.png" ? "T3" : nil }
+    func peek(_ s: Shot?) {}; func close() {}; func usedIn(_ s: Shot) -> String? { s.url.lastPathComponent == "report.png" ? "T3" : nil }; func kept(_ s: Shot) -> Bool { false }
     func menu(for s: Shot) -> NSMenu { NSMenu() }; func showKeys() {}
 }
 func rgb(_ h: UInt32) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }

@@ -34,22 +34,23 @@ brew install --cask dylanmo/tap/handful
 | **⌥S** | opens the strip, and closes it again |
 | **A S D F ...** | picks a screenshot, in the order you press. A is the newest one you have not used |
 | **Return** | adds what you picked to the chat. Nothing picked? Then the newest, or the one you walked to with the arrows |
-| **⇧ Return** | adds everything new since your last one |
+| **⇧ Return** | adds all new ones. New means: taken in the last half hour, after the last one you used |
 | **Double-click** | adds that one at once, together with what you already picked |
-| **⌥⇧S** | adds the newest one without opening the strip. In another app: T3 Code comes to the front, with everything new in the chat |
-| **⌥X** | takes a screenshot and puts it straight in the chat you had open last, from any app. Drag an area, or press Space for a whole window |
-| **⌥⇧X** | takes a screenshot for another chat: it is copied, and T3 Code comes to the front with its search (⌘K) open. Choose a chat or start a new one, then press ⌘V |
-| **Space** | looks closer. Drag over the big picture to draw boxes with a number, so you can write "2 is too small" |
+| **⌥⇧S** | adds the newest one, without opening the strip. From another app it adds all new ones |
+| **⌥X** | takes a screenshot and adds it to your open chat |
+| **⌥⇧X** | takes a screenshot, then you choose the chat and press ⌘V |
+| **Space** | looks closer. Drag over the large picture to draw boxes with a number, so you can write "2 is too small" |
 
+- The four shortcuts with ⌥ work in every app, and T3 Code comes to the front by itself. You can change them: menu bar, Keyboard Shortcuts.
+- With **⌥X** and **⌥⇧X** you drag over an area, or press Space for a whole window. **⌥X** uses the chat you had open last. **⌥⇧X** opens T3 Code's search (⌘K), so you can choose a chat or start a new one.
 - It also shows screenshots that you only copied, so three copies in a row are three pictures and not just the last one.
-- What you used already gets small and gives its letter away. New ones are always first in line.
+- Screenshots you used get small and lose their letter. So A is always the newest one you have not used.
 - The boxes go on a copy. Your screenshot itself does not change.
-- You can drag pictures from the strip to any folder or app. Outside T3 Code the strip is a loose card.
-- All four shortcuts with ⌥ can be changed: menu bar, Keyboard shortcuts.
+- You can drag pictures from the strip to any folder or app. Outside T3 Code the strip is a small floating window.
 
 ## The permission
 
-Handful needs your OK to find the message box in T3 Code and to paste into it. It shows the steps for your version of macOS. You can find them again in its menu, "Let Handful add to T3...".
+Handful needs your permission to find the message box in T3 Code and add your screenshots to it. It shows the steps for your version of macOS. You can find them again in its menu, "Let Handful Add to T3 Code…".
 
 | macOS | Page in System Settings, Privacy & Security |
 |---|---|
@@ -57,30 +58,31 @@ Handful needs your OK to find the message box in T3 Code and to paste into it. I
 | 27.0 to 27.2 | Device Control and Data Access |
 | 27.3 and later | System & App Protection Override: +, Handful, Choose Apps, T3 Code, Always |
 
-<img src="docs/permission.png" width="454" alt="The window with the three steps for macOS 27.3">
+<img src="docs/permission.png" width="454" alt="The window with the steps for macOS 27.3">
 
-From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Handful still only pastes into the chat apps it knows. Everywhere else, and without your OK, it copies and you press ⌘V.
+From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Handful still adds only to the AI apps it knows. Everywhere else, and without your permission, it copies and you press ⌘V.
 
-For **⌥X** and **⌥⇧X** macOS asks one more OK, the first time you use it: Screen & System Audio Recording. Handful then starts the Mac's own screenshot tool, and only when you press one of those two. You don't use them? Then you never need this OK.
+For **⌥X** and **⌥⇧X** macOS asks for one more permission the first time you use one of them: Screen & System Audio Recording. Handful then starts the Mac's own screenshot tool, and only when you press one of those two. You don't use them? Then you never need it.
 
 ## What it does with your pictures
 
 - It sends nothing. There is no network code in it, so it also can't tell you about a new version. For that, click Watch, Custom, Releases at the top of this page.
 - It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots.
-- It keeps pictures that you copy, when there is no text or link with them. It never saves text. They are in `~/Library/Application Support/Handful` and go to the Trash after 2 days, unless you keep one.
-- To paste, it uses your clipboard for a moment and then puts back what was on it.
+- It saves pictures you copy. It skips copies that contain text or a link.
+- Pictures you copy, and screenshots you take with ⌥X or ⌥⇧X, are stored in Handful's own folder: `~/Library/Application Support/Handful`. After 2 days they go to the Trash. To keep one: right-click, Keep.
+- To add a picture, it uses your clipboard for a moment and then puts back what was on it.
 - In T3 Code it looks where the message box is, not at what you write.
 - To see which screenshots you pasted yourself, it compares them with the pictures T3 Code keeps in `~/.t3/userdata/attachments`. It looks at the size first and only opens a picture of exactly the same size. It keeps nothing from there and changes nothing.
-- It starts with your Mac, so it doesn't miss a screenshot. Switch that off in its menu: Open at login.
+- It starts with your Mac, so it doesn't miss a screenshot. Turn that off in its menu: Open at Login.
 
 You don't have to believe me: the [code](Sources) is short.
 
 ## Good to know
 
 - **Tested on one Mac:** Apple silicon, macOS 27.3, T3 Code 0.1.18. It is built for macOS 15.4 and later, and for Intel, but nobody has tried that yet. [Tell me](https://github.com/dylanmo/handful/issues) if it works for you.
-- **T3 Code changes fast.** If an update hides the message box from Handful, the strip becomes a loose card. It then copies your pictures and you press ⌘V, until there is a new version.
+- **T3 Code changes fast.** If an update hides the message box from Handful, the strip becomes a small floating window. It then copies your pictures and you press ⌘V, until there is a new version.
 - **Do you dictate?** Some dictation apps use Esc to throw a recording away. Close the strip with ⌥S or ⌘W then.
-- The code was written by Claude, with me saying what I wanted.
+- The code was written by Claude. I told it what I wanted.
 
 ## Something wrong?
 

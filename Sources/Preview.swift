@@ -71,7 +71,7 @@ final class Preview: Plate {
     func refresh() {
         needsDisplay = true; foot.subviews.forEach { $0.removeFromSuperview() }
         let px = Thumbs.pixels(shot.url) ?? image.size, n = boxes.count
-        let a = Self.label(n > 0 ? "⌫ takes the last box away" : "\(Card.clock(shot.date)), \(shot.fromClipboard ? "clipboard" : "saved"), \(Int(px.width)) × \(Int(px.height))"); a.setFrameOrigin(NSPoint(x: 2, y: (30 - a.frame.height) / 2)); foot.addSubview(a)
+        let a = Self.label(n > 0 ? "⌫ removes the last box" : "\(Card.clock(shot.date)), \(Int(px.width)) × \(Int(px.height)), \(!shot.fromClipboard ? "saved" : strip?.host.kept(shot) ?? false ? "kept" : "in the Trash after 2 days")"); a.setFrameOrigin(NSPoint(x: 2, y: (30 - a.frame.height) / 2)); foot.addSubview(a)
         guard let s = strip else { return }
         let b: NSView = n > 0 ? Pill(s.addsShown(n), hot: true) { [weak self] in self?.strip?.addShown() } : Self.label("Drag to draw a box")
         b.setFrameOrigin(NSPoint(x: foot.frame.width - b.frame.width - (n > 0 ? 0 : 2), y: (30 - b.frame.height) / 2)); foot.addSubview(b)

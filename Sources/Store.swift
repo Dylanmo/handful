@@ -27,7 +27,9 @@ final class Store {
     static let newFor: TimeInterval = 1800     // half an hour: a screenshot goes into a chat within minutes, or not at all
     static let shown = 40
 
-    let savedFolder: URL
+    /// Read each time: you can change the folder while Handful runs.
+    var savedFolder: URL { fixedFolder ?? Self.screenshotFolder { CFPreferencesCopyAppValue($0 as CFString, "com.apple.screencapture" as CFString) as? String } }
+    private let fixedFolder: URL?
     let clipFolder: URL
     let keptFolder: URL
     private let defaults: UserDefaults
@@ -35,12 +37,17 @@ final class Store {
     init(savedFolder: URL? = nil, base: URL? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let set = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String
-        self.savedFolder = savedFolder ?? URL(fileURLWithPath: ((set ?? home.path + "/Desktop") as NSString).expandingTildeInPath)
+        fixedFolder = savedFolder
         let b = base ?? home.appendingPathComponent("Library/Application Support/Handful")
         clipFolder = b.appendingPathComponent("Clipboard")
         keptFolder = b.appendingPathComponent("Kept")
         for f in [clipFolder, keptFolder] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+    }
+
+    /// Where your Mac saves screenshots. Newer macOS writes "location-screenshot", older only "location". Neither set: the Desktop.
+    static func screenshotFolder(_ setting: (String) -> String?) -> URL {
+        let set = ["location-screenshot", "location"].lazy.compactMap(setting).first { !$0.isEmpty }
+        return URL(fileURLWithPath: ((set ?? "~/Desktop") as NSString).expandingTildeInPath)
     }
 
     /// Newest first, by the time the file was made. Never by name: a Thai calendar puts 2569 in the name.
@@ -48,6 +55,9 @@ final class Store {
         let all = list(savedFolder, clip: false) + list(clipFolder, clip: true) + list(keptFolder, clip: true)
         return Array(all.sorted { $0.date > $1.date }.prefix(Self.shown))
     }
+
+    /// macOS can say no to the Desktop, Documents or iCloud. An empty list then does not mean that there are no screenshots.
+    var blocked: Bool { do { _ = try FileManager.default.contentsOfDirectory(atPath: savedFolder.path); return false } catch { return (error as NSError).code == NSFileReadNoPermissionError } }
 
     /// macOS marks its own screenshots. On the Desktop (the standard place) other pictures lie around too, so there only marked ones count.
     static func marked(_ u: URL) -> Bool { getxattr(u.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 }

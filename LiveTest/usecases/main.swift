@@ -78,7 +78,7 @@ if on(1) { func px(_ u: [URL]) -> [NSSize] { u.compactMap(Thumbs.pixels) }
 // 5. Thrown away, or not finished, while the strip is open
 if on(2) { let r = Rig("gone", in: claude); for i in 1...3 { r.shot("g\(i).png", SelfTest.picture(210 + i, 120), age: Double(i)) }
     r.copy(["g1.png", "g2.png", "g3.png"]) { _ in try! fm.removeItem(at: r.saved.appendingPathComponent("g2.png")) }
-    ok("one thrown away meanwhile: the other two still go, and it counts two", r.files.map(\.lastPathComponent) == ["g1.png", "g3.png"] && r.said.first?.hasPrefix("2 copied") == true, "\(r.files.map(\.lastPathComponent)) \(r.said.first ?? "")")
+    ok("one thrown away meanwhile: the other two still go, and it counts two", r.files.map(\.lastPathComponent) == ["g1.png", "g3.png"] && r.said.first?.hasPrefix("2 of 3 copied") == true, "\(r.files.map(\.lastPathComponent)) \(r.said.first ?? "")")
     let keep = "mine"; r.board.clearContents(); r.board.setString(keep, forType: .string); r.copy(["g1.png"]) { _ in try! fm.removeItem(at: r.saved.appendingPathComponent("g1.png")) }
     ok("the only one thrown away: your clipboard stays, and it says so", r.board.string(forType: .string) == keep && r.said.first?.contains("copied") == false, r.said.first ?? "nothing said"); r.end() }
 if on(2) { let r = Rig("broken", in: claude); r.shot("good.png", SelfTest.picture(222, 120)); r.shot("empty.png", Data(), age: 1); r.shot("half.png", SelfTest.picture(900, 900, noise: true).prefix(4000) as Data, age: 2)
@@ -101,7 +101,7 @@ if on(1) { for (c, most) in [(claude, 20), (gemini, 10)] { let r = Rig("over-\(c
 // ChatGPT: ⌥⇧X opens a new chat by the app's own link
 if on(1) { let r = Rig("gpt-new", in: chatgpt); var went: [String] = []; r.app.link = { went.append($0.absoluteString); return true }; r.app.mayShoot = { true }
     r.app.capture = { to, done in try! SelfTest.picture(300, 200, text: "n").write(to: to); done() }; r.app.shoot(choose: true); until(5) { !r.said.isEmpty }
-    ok("ChatGPT: ⌥⇧X copies, opens a new chat in Chat by the app's link, and says to press ⌘V", went == ["codex://threads/new?mode=chat"] && r.said == ["Copied. A new chat in ChatGPT: press ⌘V."] && r.files.count == 1, "\(went) \(r.said)"); r.end() }
+    ok("ChatGPT: ⌥⇧X copies, opens a new chat in Chat by the app's link, and says to press ⌘V", went == ["codex://threads/new?mode=chat"] && r.said == ["Copied. Press ⌘V in the new ChatGPT chat."] && r.files.count == 1, "\(went) \(r.said)"); r.end() }
 
 // ChatGPT: 20 pictures in one message (13 Feb 2026), 20 MB a picture, and two apps that are one to Handful
 if on(3) {
