@@ -173,6 +173,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     /// What you paste in T3 with ⌘V yourself counts as used too.
     func findPasted(done: @escaping () -> Void = {}) {
+        guard choices.isOn(.t3) else { return done() }       // turned off: not even a look in its folder
         watch(sent) { [weak self] in self?.findPasted() }
         let left = store.recent().filter { store.usedIn($0) == nil }, sent = sent
         looking.async { [cache] in let hit = Store.pasted(left, in: sent, copies: cache); DispatchQueue.main.async { if !hit.isEmpty { self.store.markUsed(hit, app: "T3"); self.fresh(); self.hush() }; done() } }

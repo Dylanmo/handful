@@ -63,6 +63,9 @@ extension SelfTest {
         do { let d = Desk("quit"); d.board.setString("my text", forType: .string); _ = d.app.loan.take([tmp.appendingPathComponent("x.png")]); d.app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)); ok("MB-05: Quit right after adding: your own clipboard is back", d.board.string(forType: .string) == "my text")
             _ = d.app.loan.take([tmp.appendingPathComponent("x.png")]); d.app.loan.leave(); d.app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)); ok("MB-05: files that you still have to paste stay", d.copied == 1); d.end() }
 
+        do { let d = Desk("off"), p = picture(75, 60), a = saved(d, "a.png", 5, p); try! fm.createDirectory(at: d.app.sent, withIntermediateDirectories: true); _ = file(d.app.sent, "t.png", p, age: 1, from: Date()); func look() { var ready = false; d.app.findPasted { ready = true }; d.wait { ready } }
+            d.app.choices.turn(t3, on: false); look(); ok("AD-28: T3 Code turned off: its pictures are left alone", d.store.usedIn(a) == nil); d.app.choices.turn(t3, on: true); look(); ok("AD-28: turned on again: it counts what you pasted yourself", d.store.usedIn(a) == "T3"); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

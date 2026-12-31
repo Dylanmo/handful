@@ -74,7 +74,7 @@ For **⌥X** and **⌥⇧X** macOS asks for one more permission the first time y
 - Pictures you copy, and screenshots you take with ⌥X or ⌥⇧X, are stored in Handful's own folder: `~/Library/Application Support/Handful`. After 2 days they go to the Trash. You can make that 1 or 7 days. To keep one: right-click, Keep.
 - To add a picture, it uses your clipboard for a moment and then puts back what was on it.
 - In T3 Code it looks where the message box is, not at what you write.
-- To see which screenshots you pasted yourself, it compares them with the pictures T3 Code keeps in `~/.t3/userdata/attachments`. It looks at the size first and only opens a picture of exactly the same size. It keeps nothing from there and changes nothing.
+- To see which screenshots you pasted yourself, it compares them with the pictures T3 Code keeps in `~/.t3/userdata/attachments`. It looks at the size first and only opens a picture of exactly the same size. It keeps nothing from there and changes nothing. With T3 Code turned off in Settings, Apps, it does not look there.
 - It starts with your Mac, so it doesn't miss a screenshot. You can turn that off: Settings, General.
 
 You don't have to believe me: the [code](Sources) is short.
