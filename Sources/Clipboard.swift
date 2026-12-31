@@ -58,6 +58,8 @@ final class Loan {
     func take(_ urls: [URL]) -> Int { if !running { old = Paster.snapshot(board) }; Paster.write(urls, to: board); mine = board.changeCount; return mine }
     /// Not when something new was copied meanwhile, or when a later turn is still busy.
     func giveBack(_ turn: Int) -> Bool { guard has(turn) else { return false }; Paster.restore(old, to: board); old = []; mine = -1; return true }
+    /// Handful quits: now, not in a moment.
+    func end() { if running { _ = giveBack(mine) } }
     /// The files stay on the clipboard, for the user to paste.
     func leave(_ turn: Int? = nil) { if turn == nil || turn == mine { old = []; mine = -1 } }
 }

@@ -86,7 +86,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
 
     /// The permission for screenshots ends with "Quit & Reopen". Then you come back where you were, and see that it is allowed.
-    func applicationWillTerminate(_ n: Notification) { chat.stop(); chat.giveBack(); if card != nil { prefs.set(true, forKey: "steps") } }
+    func applicationWillTerminate(_ n: Notification) { chat.stop(); chat.giveBack(); loan.end(); if card != nil { prefs.set(true, forKey: "steps") } }
 
     // MARK: Shortcuts
 

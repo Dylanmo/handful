@@ -60,6 +60,9 @@ extension SelfTest {
             let u = (d.board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first, two = Date().addingTimeInterval(7200); d.app.tidy(now: two); ok("CB-16: two hours later the copy with your box is still on the clipboard, and still there", u?.lastPathComponent == "a (1 box).png" && fm.fileExists(atPath: u!.path))
             d.board.clearContents(); d.board.setString("other", forType: .string); d.app.tidy(now: two); ok("CB-16: you copied something else: then it goes", !fm.fileExists(atPath: u!.path)); d.end() }
 
+        do { let d = Desk("quit"); d.board.setString("my text", forType: .string); _ = d.app.loan.take([tmp.appendingPathComponent("x.png")]); d.app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)); ok("MB-05: Quit right after adding: your own clipboard is back", d.board.string(forType: .string) == "my text")
+            _ = d.app.loan.take([tmp.appendingPathComponent("x.png")]); d.app.loan.leave(); d.app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)); ok("MB-05: files that you still have to paste stay", d.copied == 1); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
