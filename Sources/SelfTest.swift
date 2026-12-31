@@ -16,6 +16,7 @@ enum SelfTest {
         func usedIn(_ s: Shot) -> String? { ["e.png", "g.png"].contains(s.url.lastPathComponent) ? "T3" : nil }
         func kept(_ s: Shot) -> Bool { s.url.lastPathComponent == "b.png" }
         func showKeys() { log.append("keys") }
+        func showSettings() { log.append("settings") }
         func menu(for s: Shot) -> NSMenu { NSMenu() }
     }
     /// T3 without a message box, for example in its settings.
@@ -26,7 +27,8 @@ enum SelfTest {
     final class GoodBox: ChatBox {
         let board: NSPasteboard; var raised = 0, searched = 0, comes = true, opens = true, got: [[String]] = []
         init(_ b: NSPasteboard) { board = b }
-        override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; done(comes) }
+        var front: (NSRunningApplication) -> Void = { _ in }
+        override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; if comes { front(a) }; done(comes) }
         override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { done(true) }
         var cursor = true
         override func typing(_ pid: pid_t, _ bundle: String, seconds: Double, done: @escaping (Bool) -> Void) { done(cursor) }
@@ -53,6 +55,8 @@ enum SelfTest {
 
     static func run() -> Never {
         _ = NSApplication.shared; setbuf(stdout, nil)      // so the last line is there when a check crashes
+        // The two halves do not need each other: "--selftest strip" and "--selftest settings" can run side by side. Without a word: both
+        if CommandLine.arguments.last == "settings" { let n = settings(); print(n == 0 ? "ALL PASS" : "\(n) FAILED"); exit(n == 0 ? 0 : 1) }
         var bad = 0
         func ok(_ n: String, _ c: Bool) { print((c ? "PASS " : "FAIL ") + n); if !c { bad += 1 } }
         let fm = FileManager.default, saved = tmp.appendingPathComponent("saved"); try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
@@ -192,7 +196,7 @@ enum SelfTest {
         key(1, .shift); ok("Shift and a letter adds straight away", host.log.last == "paste b")
         key(37); ok("a letter without a screenshot does nothing", s.picked.isEmpty)
         key(0, .command); ok("Command A picks the whole series", s.picked == [shots[3], shots[2], shots[1]]); key(51); ok("Backspace only empties the picks", s.picked.isEmpty && s.all.count == shots.count)
-        key(124); key(124); key(126); ok("arrows walk, up picks", s.picked == [shots[2]]); key(44); ok("? shows the keys", host.log.last == "keys"); s.clear()
+        key(124); key(124); key(126); ok("arrows walk, up picks", s.picked == [shots[2]]); key(44); ok("? shows the keys", host.log.last == "keys"); key(43, .command); ok("Command and comma opens Settings", host.log.last == "settings"); s.clear()
 
         // Real mouse events on a real card
         let win = Panel(size: s.frame.size); win.contentView = s; s.layoutSubtreeIfNeeded()
@@ -242,8 +246,8 @@ enum SelfTest {
         func name(_ u: URL) -> String { u.deletingPathExtension().lastPathComponent }
         func settle(_ n: Int) { let t = Date(); while good.got.count + told.count < n, Date().timeIntervalSince(t) < 5 { spin(0.02) } }
         b3.clearContents(); b3.setString("mine", forType: .string); away.watcher.ignoreCurrent()
-        ok("it looks for T3 itself, not for the app in front", away.t3App()?.processIdentifier == NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first?.processIdentifier && away.inFront()?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier)
-        let me = NSRunningApplication.current; away.inFront = { me }; away.t3App = { me }; away.may = { _ in true }
+        ok("it looks for T3 itself, not for the app in front", away.opened(.t3)?.processIdentifier == NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first?.processIdentifier && away.inFront()?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        let me = NSRunningApplication.current; away.inFront = { me }; away.running = { $0 == App.t3 ? me : nil }; away.here = { $0 == .t3 ? App.t3 : nil }; away.shows = false; away.may = { _ in true }
         away.addNewest(); settle(1); ok("⌥⇧S in another app: T3 comes to the front and gets everything new, oldest first", good.raised == 1 && good.got == [[name(f2), name(f1)]] && told.isEmpty)
         spin(1.7); ok("your clipboard is back after that", b3.string(forType: .string) == "mine")
         away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["No new screenshots to add."] && good.raised == 1); told = []; good.got = []
@@ -269,7 +273,7 @@ enum SelfTest {
         picture9 = nil; let c10 = b3.changeCount; away.shoot(choose: true); spin(0.3); ok("⌥⇧X stopped with Esc: your clipboard is not touched", b3.changeCount == c10 && told.isEmpty && good.searched == 2)
         ok("a search field is not a message box", ChatBox.isSearch(kAXTextFieldRole) && ChatBox.isSearch(kAXComboBoxRole) && ChatBox.isSearch(kAXStaticTextRole) && !ChatBox.isSearch(kAXTextAreaRole) && !ChatBox.isSearch(nil))
         st3.markUsed(st3.recent(), app: "T3")
-        away.running = { _ in nil }; away.t3App = { nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 Code is not open. Open it, then press ⌘V."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []
+        away.running = { _ in nil }; st3.saveClipboard(png: picture(94, 60)); away.addNewest(); settle(1); ok("T3 is not open: the same", told == ["T3 Code is not open. Open it, then press ⌘V."] && (b3.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(name) == [name(st3.recent()[0].url)] && f4 != st3.recent()[0].url); told = []
 
         // 2b. The other chat apps
         ok("knows the four apps, both ChatGPT apps, and not a browser", ChatApp.of("com.anthropic.claudefordesktop")?.name == "Claude" && ChatApp.of("com.openai.codex")?.name == "ChatGPT" && ChatApp.of("com.openai.chat")?.name == "ChatGPT" && ChatApp.of("com.google.GeminiMacOS")?.name == "Gemini" && ChatApp.of(App.t3) == .t3 && ChatApp.of("com.google.Chrome") == nil && ChatApp.of(nil) == nil)
@@ -281,18 +285,21 @@ enum SelfTest {
         good.cursor = false; let n2 = st3.saveClipboard(png: picture(88, 60))!; away.addNewest(); settle(1)
         ok("no cursor in the message box: nothing is pasted, it stays on the clipboard and stays new", good.got.isEmpty && told == ["Not added yet. Click in the message box, then press ⌘V."] && onBoard() == [name(n2)] && st3.usedIn(st3.recent()[0]) == nil); told = []; good.cursor = true
         away.may = { _ in false }; away.addNewest(); settle(1)
-        ok("without permission: it copies, and no window about permissions", good.got.isEmpty && told == ["Copied. Press ⌘V to paste."] && onBoard() == [name(n2)] && away.guide == nil); told = []
-        away.known = { _ in nil }; away.hasT3 = { false }; let n3 = st3.saveClipboard(png: picture(87, 60))!; away.addNewest(); settle(1)
+        ok("the permission is gone: it copies and says so, and no window opens", good.got.isEmpty && told == ["Copied. Press ⌘V to paste." + App.gone("Claude")] && onBoard() == [name(n2)] && away.settings == nil && away.card == nil); told = []
+        away.known = { _ in nil }; away.here = { _ in nil }; let n3 = st3.saveClipboard(png: picture(87, 60))!; away.addNewest(); settle(1)
         ok("never had T3: its name is not used", told == ["Copied. Press ⌘V to paste."] && onBoard() == [name(n3)]); told = []
         // The chat you used last. Finder plays Claude here, and this test plays T3
-        away.hasT3 = { true }; away.t3App = { me }; away.running = { $0 == claude.bundles[0] ? other11 : nil }; away.lastChat = claude.bundles[0]; good.comes = true; good.raised = 0; good.searched = 0; good.got = []
+        func goes() -> ChatApp? { if case .chat(_, let c) = away.goal(from: me) { return c }; return nil }
+        /// The row with 1, 2, 3: waits for it and presses a key.
+        func row(_ c: UInt16) { let t = Date(); while away.chooser == nil, Date().timeIntervalSince(t) < 5 { spin(0.02) }; _ = away.chooser?.key(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: c)!) }
+        away.here = { [.t3, claude].contains($0) ? $0.bundles[0] : nil }; away.running = { $0 == App.t3 ? me : $0 == claude.bundles[0] ? other11 : nil }; away.choices.remember(claude.bundles[0]); good.comes = true; good.raised = 0; good.searched = 0; good.got = []
         st3.markUsed(st3.recent(), app: "T3"); let n4 = st3.saveClipboard(png: picture(86, 60))!; away.inFront = { me }; away.addNewest(); settle(1)
-        ok("from another app: to the chat you used last, also when T3 is open", away.destination()?.chat == claude && good.raised == 1 && good.got.isEmpty && told == ["Copied. Press ⌘V to paste."] && onBoard().last == name(n4)); told = []
+        ok("from another app: to the chat you used last, also when T3 is open", goes() == claude && good.raised == 1 && good.got.isEmpty && told == ["Copied. Press ⌘V to paste."] && onBoard().last == name(n4)); told = []
         picture9 = picture(100, 60); away.shoot(); settle(1); ok("⌥X goes there too", good.raised == 2 && told == ["Copied. Press ⌘V to paste."] && onBoard() == [name(st3.recent()[0].url)]); told = []
-        picture9 = picture(101, 60); away.link = { _ in false }; away.shoot(choose: true); settle(1); ok("⌥⇧X there: you go to a chat yourself, no T3 search", good.raised == 3 && good.searched == 0 && told == ["Copied. Go to a chat, then press ⌘V."]); told = []
-        var went = ""; away.link = { went = $0.absoluteString; return true }; picture9 = picture(103, 60); away.shoot(choose: true); settle(1); ok("or with Claude's own link in an empty chat", went.hasPrefix("claude://") && good.raised == 3 && told == ["Copied. Press ⌘V in the new Claude chat."] && onBoard() == [name(st3.recent()[0].url)]); told = []
+        picture9 = picture(101, 60); away.link = { _ in false }; away.shoot(choose: true); row(36); settle(1); ok("⌥⇧X, Return takes the one you used last: you go to a chat yourself, no T3 search", good.raised == 3 && good.searched == 0 && told == ["Copied. Go to a chat, then press ⌘V."]); told = []
+        var went = ""; away.link = { went = $0.absoluteString; return true }; picture9 = picture(103, 60); away.shoot(choose: true); row(19); settle(1); ok("or with Claude's own link in an empty chat", went.hasPrefix("claude://") && good.raised == 3 && told == ["Copied. Press ⌘V in the new Claude chat."] && onBoard() == [name(st3.recent()[0].url)]); told = []
         away.may = { _ in true }; away.inFront = { other11 }; picture9 = picture(102, 60); away.shoot(); settle(1); ok("with permission for that app it goes in by itself", good.got == [[name(st3.recent()[0].url)]] && told.isEmpty && st3.usedIn(st3.recent()[0]) != nil); spin(1.7); good.got = []
-        away.lastChat = App.t3; away.inFront = { me }; ok("T3 used last: to T3", away.destination()?.chat == .t3); away.t3App = { nil }; ok("T3 closed meanwhile: to the chat app that is open", away.destination()?.chat == claude); away.running = { _ in nil }; ok("none open: nowhere, so it only copies", away.destination() == nil); told = []; away.may = { _ in false }
+        away.choices.remember(App.t3); away.inFront = { me }; ok("T3 used last: to T3", goes() == .t3); away.running = { $0 == claude.bundles[0] ? other11 : nil }; ok("T3 closed meanwhile: to the chat app that is open", goes() == claude); away.running = { _ in nil }; ok("none open: nowhere, so it only copies", goes() == nil); told = []; away.may = { _ in false }
         ok("says it when Gemini may not take them all", gemini.note(10) == "" && gemini.note(11) == " Gemini may take only 10 at a time." && ChatApp.all[2].note(20) == "" && ChatApp.all[2].note(21) == " ChatGPT may take only 20 at a time."); b3.releaseGlobally()
 
         // 3. Boxes with a number
@@ -346,19 +353,10 @@ enum SelfTest {
         Shortcut.open.save(Combo(key: 5, mods: 256), defs); ok("a changed shortcut is remembered", Shortcut.open.combo(defs).label == "⌘G" && Shortcut.newest.combo(defs) == .newest); Shortcut.open.save(nil, defs); ok("and goes back to normal", Shortcut.open.combo(defs) == .open)
         // With Control and Command added: the real keys would be taken away for a moment from the Handful you are using
         let hk = HotKeys(); ok("macOS accepts keys like ⌥S and ⌥⇧X", [Combo.open, .newest, .shoot, .choose].enumerated().allSatisfy { n, c in hk.set(UInt32(n + 1), Combo(key: c.key, mods: c.mods | controlKey | cmdKey)) {} }); for i in 1...4 { hk.drop(UInt32(i)) }
-        var asked: [Combo?] = [], paused = false; let kw = KeysWindow(changed: { asked.append($1); return true }, pause: { paused = $0 })
-        func button(_ v: NSView, _ t: Int) -> NSButton? { (v as? NSButton).flatMap { $0.tag == t ? $0 : nil } ?? v.subviews.lazy.compactMap { button($0, t) }.first }
-        button(kw.contentView!, 1)?.performClick(nil); ok("recording lets go of the old keys first", paused); kw.take(ev(1, [])); ok("and waits for a good one", paused && asked.isEmpty); kw.take(ev(5, [.command, .option])); ok("then takes it", !paused && asked == [Combo(key: 5, mods: 256 | 2048)])
 
         // Which macOS, which advice
         func v(_ a: Int, _ b: Int) -> OperatingSystemVersion { OperatingSystemVersion(majorVersion: a, minorVersion: b, patchVersion: 0) }
-        ok("macOS 15 and 26: Accessibility", [v(15, 4), v(26, 6)].allSatisfy { Access.era($0) == .classic } && Access.steps(.classic)[1].contains("Accessibility"))
-        ok("macOS 27.0 to 27.2: Device Control and Data Access", [v(27, 0), v(27, 2)].allSatisfy { Access.era($0) == .device } && Access.steps(.device)[1].contains("Device Control and Data Access"))
-        ok("macOS 27.3 and later: System & App Protection Override", [v(27, 3), v(27, 10), v(28, 0)].allSatisfy { Access.era($0) == .perApp } && Access.steps(.perApp)[0].contains("System & App Protection Override"))
-        ok("the steps name the app they are for", Access.steps(.perApp, ChatApp.all[1]).joined().contains("Choose Claude") && !Access.steps(.perApp, ChatApp.all[1]).joined().contains("T3") && !Access.why(.perApp, ChatApp.all[1]).contains("T3") && Access.steps(.perApp).joined().contains("Choose T3 Code") && ChatApp.all.allSatisfy { Access.steps(.perApp, $0).joined().contains("Choose \($0.full),") })
-        var yes = false; let gw = GuideWindow(bundle: App.t3, may: { yes }); ok("the guide starts with: not allowed", !gw.allowed); yes = true; gw.look(); ok("and sees the permission by itself", gw.allowed)
-        func buttons(_ e: Access.Era) -> [String] { func all(_ v: NSView) -> [String] { ((v as? NSButton).map { [$0.title] } ?? []) + v.subviews.flatMap(all) }; return all(GuideWindow(bundle: App.t3, era: e, may: { false }).contentView!) }
-        ok("from 27.3 the guide does not let macOS ask: that can end after a day", buttons(.perApp) == ["Open System Settings", "Later"] && buttons(.device) == ["Ask for Permission", "Open System Settings", "Later"])
+        ok("macOS 15 and 26, 27.0 to 27.2, and from 27.3: three different pages", [v(15, 4), v(26, 6)].allSatisfy { Access.era($0) == .classic } && [v(27, 0), v(27, 2)].allSatisfy { Access.era($0) == .device } && [v(27, 3), v(27, 10), v(28, 0)].allSatisfy { Access.era($0) == .perApp } && [Access.Era.classic, .device, .perApp].map(Access.page) == ["Accessibility", "Device Control and Data Access", "System & App Protection Override"])
         ok("a message stays long enough to read it", App.time("Copied. Press ⌘V to paste.", stay: false) == 3 && App.time("one two three four five six seven eight nine ten", stay: false) == 4.5 && App.time("Copied. Choose a chat, then press ⌘V.", stay: true) == 10)
         ok("one copied, more copied, and fewer than you picked", App.copied(1, of: 1) == "Copied. Press ⌘V to paste." && App.copied(3, of: 3) == "3 copied. Press ⌘V to paste them." && App.copied(1, of: 2) == "1 of 2 copied. Press ⌘V to paste.")
         ok("a long picture in parts, and too many for one message", App.copied(4, of: 1) == "4 copied. Press ⌘V to paste them. A long picture is in parts.")
@@ -370,6 +368,7 @@ enum SelfTest {
 
         ok("your own clipboard was not touched", !((NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).contains { $0.path.contains(tmp.lastPathComponent) })
         try? fm.removeItem(at: tmp); defs.removePersistentDomain(forName: suite)
+        if CommandLine.arguments.last != "strip" { bad += settings() }
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 
@@ -385,6 +384,7 @@ enum SelfTest {
             let win = Panel(size: v.frame.size); win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); win.contentView = v; v.layoutSubtreeIfNeeded()
             let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
         }
+        if CommandLine.arguments.last == "settings" { renderSettings(URL(fileURLWithPath: path), shots); try? fm.removeItem(at: tmp); exit(0) }
         let host = Host()
         func strip(_ w: CGFloat, docked: Bool = true) -> Strip { let s = Strip(width: w, host: host, loadNow: true); s.docked = docked; s.show(shots, now: now); return s }
         for dark in [false, true] {
@@ -396,13 +396,6 @@ enum SelfTest {
             func none() -> Strip { let s = Strip(width: 692, host: host, loadNow: true); s.show([], now: now); return s }; save(none(), "empty-\(d)", dark: dark); host.readsFolder = false; save(none(), "blocked-\(d)", dark: dark); host.readsFolder = true
             let l = strip(1016); l.look(at: shots[0]); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark); save(Preview(shots[1], strip: l, room: NSSize(width: 700, height: 420))!, "look-kept-\(d)", dark: dark)
             l.mark(shots[0], CGRect(x: 0.2, y: 0.3, width: 0.25, height: 0.2)); l.mark(shots[0], CGRect(x: 0.6, y: 0.02, width: 0.3, height: 0.3)); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "boxes-\(d)", dark: dark); save(l, "boxes-strip-\(d)", dark: dark)
-            for (n, e, ver) in [("26", Access.Era.classic, OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 0)), ("272", .device, OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)), ("273", .perApp, OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))] {
-                let g = GuideWindow(bundle: App.t3, era: e, version: ver, may: { dark }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded()
-                let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide\(n)-\(d).png"))
-            }
-            do { let g = GuideWindow(bundle: "com.anthropic.claudefordesktop", era: .perApp, version: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0), may: { false }); g.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = g.contentView!; v.layoutSubtreeIfNeeded(); let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("guide-claude-\(d).png")) }
-            let k = KeysWindow(changed: { _, _ in true }, pause: { _ in }); k.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let v = k.contentView!; v.layoutSubtreeIfNeeded()
-            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("keys-\(d).png"))
         }
         try? fm.removeItem(at: tmp); exit(0)
     }

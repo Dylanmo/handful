@@ -23,7 +23,6 @@ enum Limits {              // T3 Code 0.1.18: per image and per message
 /// Knows which screenshots exist: the Mac's own screenshot folder (read only) and Handful's clipboard folder.
 final class Store {
     static let burstGap: TimeInterval = 180
-    static let keepDays = 2.0
     static let newFor: TimeInterval = 1800     // half an hour: a screenshot goes into a chat within minutes, or not at all
     static let shown = 40
 
@@ -95,10 +94,16 @@ final class Store {
         do { try png.write(to: u, options: .atomic); return u } catch { NSLog("Handful: could not save clipboard picture: \(error)"); return nil }
     }
 
-    /// Clipboard pictures older than two days go to the Trash. Saved screenshots and kept ones are never touched.
+    /// Handful's own pictures: copied, or taken with one of its shortcuts. Not the kept ones.
+    func own() -> (count: Int, bytes: Int) { let l = list(clipFolder, clip: true); return (l.count, l.reduce(0) { $0 + $1.bytes }) }
+    /// All of them to the Trash. Gives back how many stayed behind.
+    @discardableResult
+    func emptyOwn(remove: (URL) -> Bool = { (try? FileManager.default.trashItem(at: $0, resultingItemURL: nil)) != nil }) -> Int { list(clipFolder, clip: true).filter { !remove($0.url) }.count }
+
+    /// Older than you chose in Settings (2 days): to the Trash. Saved screenshots and kept ones are never touched.
     @discardableResult
     func tidy(now: Date = Date(), remove: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> Int {
-        let old = list(clipFolder, clip: true).filter { now.timeIntervalSince($0.date) > Self.keepDays * 86400 }
+        let old = list(clipFolder, clip: true).filter { now.timeIntervalSince($0.date) > Double(Choices(defaults).days) * 86400 }
         old.forEach { remove($0.url) }
         return old.count
     }

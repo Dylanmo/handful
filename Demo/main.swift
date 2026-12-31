@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 // Draws the pictures in docs/ : the moving one, the strip in light and dark, the permission window and the picture for shared links.
 // The strip is the real one. The screenshots in it are made up, and the chat window around it is only a drawing.
@@ -6,7 +7,7 @@ final class Host: StripHost {
     var pastes = true, peeking = false, readsFolder = true
     func paste(_ s: [Shot]) {}; func copy(_ s: [Shot]) {}; func dropped(_ s: [Shot]) {}; func files(for s: [Shot]) -> [URL] { s.map(\.url) }
     func peek(_ s: Shot?) {}; func close() {}; func usedIn(_ s: Shot) -> String? { s.url.lastPathComponent == "report.png" ? "T3" : nil }; func kept(_ s: Shot) -> Bool { false }
-    func menu(for s: Shot) -> NSMenu { NSMenu() }; func showKeys() {}
+    func menu(for s: Shot) -> NSMenu { NSMenu() }; func showKeys() {}; func showSettings() {}
 }
 func rgb(_ h: UInt32) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
 func fill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: UInt32, _ r: CGFloat = 0) { rgb(c).setFill(); NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: r, yRadius: r).fill() }
@@ -104,10 +105,13 @@ for (i, f) in film.enumerated() { let n = String(format: "frames/%02d.png", i); 
 list += "file '\(String(format: "frames/%02d.png", film.count - 1))'\n"; try! list.write(to: out.appendingPathComponent("film.txt"), atomically: true, encoding: .utf8)
 
 for dark in [false, true] { save(strip(860, [0, 2, 3]), "strip-\(dark ? "dark" : "light").png", dark: dark) }
-let guide = GuideWindow(bundle: App.t3, era: .perApp, version: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0), may: { false })
-guide.appearance = NSAppearance(named: .aqua); let page = guide.contentView!; guide.contentView = NSView(); page.wantsLayer = true
-final class White: NSView { override func draw(_ r: NSRect) { NSColor.white.setFill(); bounds.fill() } }
-let paper = White(frame: page.bounds); paper.addSubview(page); save(paper, "permission.png")
+// The steps for the permission, as they stand next to System Settings on macOS 27.3
+Res.more = ["Resources", "Icon"].map { URL(fileURLWithPath: $0) }
+let desk = SelfTest.Desk("docs", here: [.t3]), model = desk.app.model; model.era = .perApp; model.version = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0); model.look(now: true)
+let card = NSHostingView(rootView: CardView(m: model) {}), frame = NSWindow(contentRect: NSRect(origin: .zero, size: card.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+frame.isReleasedWhenClosed = false; frame.appearance = NSAppearance(named: .aqua); frame.contentView = card
+if let i = SelfTest.photo(frame) { try! NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("permission.png")) } else { print("no picture of the permission steps") }
+desk.end()
 
 /// 1280 x 640, for links on GitHub, X and Discord.
 final class Social: NSView {

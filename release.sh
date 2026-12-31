@@ -23,7 +23,7 @@ A=dist/Handful.app; rm -rf dist; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resou
 for c in arm64 x86_64; do swiftc -O -swift-version 5 -target $c-apple-macos15.4 Sources/*.swift -o dist/$c & done; wait
 [[ -f dist/arm64 && -f dist/x86_64 ]] || fail 'it does not build'
 lipo -create dist/arm64 dist/x86_64 -output "$A/Contents/MacOS/Handful"; rm dist/arm64 dist/x86_64
-cp Info.plist "$A/Contents/"; cp Icon/Handful.icns "$A/Contents/Resources/"
+cp Info.plist "$A/Contents/"; cp Icon/Handful.icns "$A/Contents/Resources/"; cp -R Resources/ "$A/Contents/Resources/"
 codesign --force --options runtime $S "$A"; codesign --verify --strict "$A"
 "$A/Contents/MacOS/Handful" --selftest 2>/dev/null | tail -1 | grep -qx 'ALL PASS' || fail 'the checks do not pass'
 

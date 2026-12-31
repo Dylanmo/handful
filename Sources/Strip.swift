@@ -14,6 +14,7 @@ protocol StripHost: AnyObject {
     var readsFolder: Bool { get }    // false: macOS does not let Handful look in the screenshot folder
     func menu(for s: Shot) -> NSMenu
     func showKeys()
+    func showSettings()
 }
 
 final class Flipped: NSView { override var isFlipped: Bool { true } }
@@ -332,6 +333,7 @@ final class Strip: NSView {
             switch e.keyCode {
             case 0: if let g = groups.first(where: { $0.burst && here.map($0.shots.contains) ?? false }) ?? groups.first(where: \.burst) ?? groups.first { pickAll(g) }
             case 13: host.close()       // Command W, for when another app takes Esc
+            case 43: host.showSettings()      // Command and comma, as in every Mac app
             case 8: if !picked.isEmpty { host.copy(picked) } else if let here { host.copy([here]) }
             default: break
             }
@@ -361,7 +363,7 @@ final class Strip: NSView {
     }
     private func reveal(_ i: Int) { cards[i].scrollToVisible(cards[i].bounds.insetBy(dx: -34, dy: 0)) }
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
-        if e.modifierFlags.contains(.command), [0, 8, 13].contains(e.keyCode) { keyDown(with: e); return true }
+        if e.modifierFlags.contains(.command), [0, 8, 13, 43].contains(e.keyCode) { keyDown(with: e); return true }
         return super.performKeyEquivalent(with: e)
     }
 }

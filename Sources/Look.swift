@@ -18,6 +18,8 @@ enum Look {
     static let blank = pair(0xEBEBED, 1, 0x1F1F1F, 1)
     static let mark = NSColor(srgbRed: 1, green: 0.23, blue: 0.19, alpha: 1)      // the numbered boxes, the same in light and dark
     static let tint = pair(0xE6ECFC, 1, 0x1C2745, 1), link = pair(0x1B4ED8, 1, 0x9DB8FF, 1)
+    static let win = pair(0xF4F4F6, 1, 0x1C1C1F, 1), group = pair(0xFFFFFF, 1, 0x28282C, 1), press = pair(0xE9E9ED, 1, 0x3A3A40, 1), stage = pair(0xDFE8FF, 1, 0x141C38, 1)      // the settings window
+    static let done = pair(0x18794E, 1, 0x5FD0A0, 1)
     static let badge = pair(0x000000, 0.66, 0x2A2A2A, 0.86)
 
     static func text(_ s: String, _ size: CGFloat = 13, _ w: NSFont.Weight = .regular, _ c: NSColor = Look.ink) -> NSAttributedString {

@@ -23,7 +23,7 @@ final class Rig {
         prefs = UserDefaults(suiteName: "\(suite).\(n)")!; board = NSPasteboard(name: .init("\(suite).\(n)")); board.clearContents(); box = SelfTest.GoodBox(board)
         store = Store(savedFolder: saved, base: d.appendingPathComponent("base"), defaults: prefs)
         app = App(store: store, prefs: prefs, board: board, chat: box, cache: cache, sent: d.appendingPathComponent("sent"))
-        app.known = { _ in chat }; app.may = { _ in may }; app.hasT3 = { false }; app.t3App = { nil }; app.inFront = { NSRunningApplication.current }; app.onSay = { [unowned self] in said.append($0) }
+        app.known = { _ in chat }; app.may = { _ in may }; app.here = { $0 == chat ? $0.bundles[0] : nil }; app.running = { _ in nil }; app.shows = false; app.inFront = { NSRunningApplication.current }; app.onSay = { [unowned self] in said.append($0) }
     }
     @discardableResult func shot(_ name: String, _ data: Data, age: Double = 5) -> URL { SelfTest.file(saved, name, data, age: age, from: now) }
     var files: [URL] { board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
