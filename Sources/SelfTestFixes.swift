@@ -84,6 +84,9 @@ extension SelfTest {
         do { let d = Desk("none", here: [], open: []), m = d.app.model; for e in [Access.Era.classic, .device, .perApp] { m.era = e; m.look(now: true); ok("No AI app on this Mac, \(Access.page(e)): only the permission for screenshots", m.things == ["shot"] && m.what == "shot") }
             d.here = [t3]; m.era = .classic; ok("With one: asked as before", m.things == ["all", "shot"]); d.app.choices.turn(t3, on: false); ok("That one turned off: not asked", m.things == ["shot"]); d.end() }
 
+        do { let d = Desk("told"), m = d.app.model; ok("ADD-01: Settings, Apps says that copied pictures are saved, and where to turn it off", m.part == .apps && m.saving == "Handful also saves pictures you copy, for 2 days. To turn this off, go to Settings, Screenshots."); d.app.choices.days = 1; ok("ADD-01: with your own number of days", m.saving?.contains("for 1 day.") == true)
+            let with = NSHostingView(rootView: SettingsRoot(m: m)).fittingSize.height; d.app.choices.saves = false; let without = NSHostingView(rootView: SettingsRoot(m: m)).fittingSize.height; ok("ADD-01: the line is in the window (\(Int(with)) high), and gone when saving is off", m.saving == nil && with - without > 15); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

@@ -85,6 +85,7 @@ struct AppsPart: View {
             }
             Line("AI chats in the browser", m.c.web ? "\(shoot) there copies, and you stay on the page" : "\(shoot) there goes to your AI app") { Pic(Icons.browser) } right: { Switch(name: "AI chats in the browser", on: m.c.web) { v in m.set { m.c.web = v } } }
         }
+        if let s = m.saving { Note(s) }
         if on.count > 1 {
             Head("From any other app, \(shoot) goes to")
             HStack(spacing: 10) {

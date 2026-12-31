@@ -152,6 +152,9 @@ final class SettingsModel: ObservableObject {
 
     // MARK: Screenshots, General
 
+    /// In Apps, because that part opens first and saving is on from the start.
+    var saving: String? { c.saves ? "Handful also saves pictures you copy, for \(c.daysText). To turn this off, go to Settings, Screenshots." : nil }
+
     var own: String { let o = app.store.own(); return o.count == 0 ? "No pictures now" : "\(o.count) picture\(o.count == 1 ? "" : "s"), \(ByteCountFormatter.string(fromByteCount: Int64(o.bytes), countStyle: .file))" }
     func empty() { let n = app.store.own().count, left = app.store.emptyOwn(); set { said = left == 0 ? "\(n) moved to the Trash." : "\(left) of \(n) couldn't be moved. Move them yourself: click Show in Finder." } }
     func setDays(_ n: Int) { set { c.days = n } }
