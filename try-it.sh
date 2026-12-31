@@ -10,5 +10,6 @@ pkill -x Handful || true; sleep 1
 echo "Go to Claude, ChatGPT or Gemini, click in the message box, press Option S.
 Pick three with A, S, D and press Return. It says: 3 copied. Press Command V. Do you see three pictures?
 Do not send the message. Take the pictures out again.
+For the settings: click the icon in the menu bar, then Settings. What you change there is only for this test copy.
 Done? Press Return here."
 read
