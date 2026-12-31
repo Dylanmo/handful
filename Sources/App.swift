@@ -139,7 +139,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func open() {
         guard panel == nil else { return }
-        watcher.check(now: true); findPasted(); target = inFront()
+        watcher.check(now: true); findPasted(); watch(store.savedFolder) { [weak self] in self?.fresh() }; target = inFront()
         let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, known = inT3 && Access.may(Self.t3) ? remembered(win) : nil
         let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
         let s = Strip(width: size.width, host: self); s.docked = known != nil; s.show(store.recent())

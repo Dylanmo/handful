@@ -87,6 +87,10 @@ enum SelfTest {
         ok("does not catch its own paste", got == 1)
         Paster.restore(old, to: board); ok("old clipboard comes back", board.string(forType: .string) == "old text"); board.releaseGlobally()
 
+        // Where the Mac saves screenshots
+        func at(_ s: [String: String]) -> String { Store.screenshotFolder { s[$0] }.path }
+        ok("the newer folder setting wins, the older one still works, else the Desktop", at(["location-screenshot": "/tmp/new", "location": "/tmp/old"]) == "/tmp/new" && at(["location": "/tmp/old"]) == "/tmp/old" && at([:]) == NSHomeDirectory() + "/Desktop")
+
         // Storage
         let u = store.saveClipboard(png: small)!, u2 = store.saveClipboard(png: small)!
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
