@@ -154,7 +154,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     func setLook(_ n: Int) { prefs.set(n, forKey: "look"); applyLook() }
     private func applyLook() { NSApp.appearance = [nil, NSAppearance(named: .aqua), NSAppearance(named: .darkAqua)][min(2, max(0, prefs.integer(forKey: "look")))] }
 
-    private func tidy() { store.tidy(); Store.tidyCopies(cache) }
+    func tidy(now: Date = Date()) { store.tidy(now: now); Store.tidyCopies(cache, now: now, except: lying.count == board.changeCount ? lying.urls : []) }
+    /// What Handful itself put on the clipboard last. As long as that is still there you can press ⌘V, so the clean-up leaves those files.
+    private var lying: (count: Int, urls: [URL]) = (-1, [])
+    private func lies(_ urls: [URL]) { lying = (board.changeCount, urls) }
 
     // MARK: New screenshots
 
@@ -298,7 +301,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             let urls = Self.files(shots, boxes, for: app, cache: cache)
             DispatchQueue.main.async {
                 guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }      // your clipboard stays as it is
-                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent()
+                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.lies(urls); self.loan.leave(); self.watcher.ignoreCurrent()
                 self.say(instead.isEmpty ? Self.copied(urls.count, of: shots.count) + (app?.note(urls.count) ?? "") + more : instead, stay: !(instead + more).isEmpty)
             }
         }
@@ -392,7 +395,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             let urls = Self.files(shots, boxes, for: app, cache: cache)
             DispatchQueue.main.async {
                 guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }
-                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent(); then(urls.count)
+                self.watcher.check(now: true); Paster.write(urls, to: self.board); self.lies(urls); self.loan.leave(); self.watcher.ignoreCurrent(); then(urls.count)
             }
         }
     }
@@ -450,7 +453,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private let work = DispatchQueue(label: "handful.files", qos: .userInitiated)      // one after the other, so two in a row stay in order
     private func lend(_ urls: [URL], to pid: pid_t?, _ name: String, _ shots: [Shot], _ app: ChatApp?, _ bundle: String?, _ seconds: Double, _ back: NSRunningApplication?, _ tell: Bool) {
         guard !urls.isEmpty else { return say(Self.lost(shots.count)) }
-        watcher.check(now: true); let turn = loan.take(urls); watcher.ignoreCurrent()
+        watcher.check(now: true); let turn = loan.take(urls); lies(urls); watcher.ignoreCurrent()
         func yours(_ why: String) { guard loan.has(turn) else { return say(Self.changed, stay: true) }; loan.leave(turn); say(why, stay: true) }     // "press ⌘V" only while our pictures are still on it
         var back = back; let full = app?.full ?? name
         func press() {

@@ -112,8 +112,9 @@ final class Store {
     }
     /// The smaller copies are only needed while T3 reads them. After an hour they go, or a private picture would stay there for ever.
     @discardableResult
-    static func tidyCopies(_ cache: URL, now: Date = Date()) -> Int {
-        let old = ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []).filter { now.timeIntervalSince((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now) > 3600 }
+    static func tidyCopies(_ cache: URL, now: Date = Date(), except: [URL] = []) -> Int {
+        let names = Set(except.map(\.lastPathComponent))
+        let old = ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []).filter { now.timeIntervalSince((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now) > 3600 && !names.contains($0.lastPathComponent) }
         old.forEach { try? FileManager.default.removeItem(at: $0) }; return old.count
     }
 

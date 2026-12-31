@@ -56,6 +56,10 @@ extension SelfTest {
             d.may = []; for (i, f) in ([t3, nil] as [ChatApp?]).enumerated() { let a = saved(d, "copy\(i).png", 5 - Double(i)); d.front = f; draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: copied instead, \(f == nil ? "from another app" : "in an AI app"): the same", onBoard() == "copy\(i) (1 box).png"); d.reset() }
             d.open = [:]; let a = saved(d, "shut.png", 1); draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: no app open: the same", onBoard() == "shut (1 box).png"); d.end() }
 
+        do { let d = Desk("lying"), a = saved(d, "a.png", 5), v = Strip(width: 900, host: d.app); v.show([a]); v.mark(a, CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)); d.app.panel = Panel(size: v.frame.size); d.app.strip = v; d.app.copy([a]); d.wait { !d.said.isEmpty }
+            let u = (d.board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first, two = Date().addingTimeInterval(7200); d.app.tidy(now: two); ok("CB-16: two hours later the copy with your box is still on the clipboard, and still there", u?.lastPathComponent == "a (1 box).png" && fm.fileExists(atPath: u!.path))
+            d.board.clearContents(); d.board.setString("other", forType: .string); d.app.tidy(now: two); ok("CB-16: you copied something else: then it goes", !fm.fileExists(atPath: u!.path)); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
