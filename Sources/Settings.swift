@@ -65,7 +65,7 @@ final class SettingsModel: ObservableObject {
     // MARK: Permissions
 
     var perApp: Bool { era == .perApp }
-    var things: [String] { (perApp ? on.map(\.name) : ["all"]) + ["shot"] }
+    var things: [String] { (perApp ? on.map(\.name) : on.isEmpty ? [] : ["all"]) + ["shot"] }
     /// The one you clicked, else the first that is not allowed yet.
     var what: String { let t = things; return t.contains(thing) ? thing : t.first { !ok($0) } ?? t[0] }
     func ok(_ t: String) -> Bool { may[t == "shot" || perApp ? t : "all"] ?? false }

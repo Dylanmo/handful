@@ -81,6 +81,9 @@ extension SelfTest {
             d.app.mayShoot = { false }; m.era = .perApp; m.thing = "shot"; m.look(now: true); ok("PM-13: Screenshots, before the first question: the same, on every macOS", m.asks && m.windowSteps?.steps.first?.t == "Click “Ask for Permission” below"); ok("PM-13: the card next to System Settings keeps its own step 1", m.steps?.steps.first?.t == "Click “Open System Settings”")
             d.prefs.set(true, forKey: "askedShoot"); ok("PM-13: after that the button opens the page, and step 1 says so", !m.asks && m.windowSteps?.steps.first?.t == "Click “Open System Settings”"); d.end() }
 
+        do { let d = Desk("none", here: [], open: []), m = d.app.model; for e in [Access.Era.classic, .device, .perApp] { m.era = e; m.look(now: true); ok("No AI app on this Mac, \(Access.page(e)): only the permission for screenshots", m.things == ["shot"] && m.what == "shot") }
+            d.here = [t3]; m.era = .classic; ok("With one: asked as before", m.things == ["all", "shot"]); d.app.choices.turn(t3, on: false); ok("That one turned off: not asked", m.things == ["shot"]); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
