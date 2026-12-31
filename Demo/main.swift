@@ -6,7 +6,7 @@ import SwiftUI
 final class Host: StripHost {
     var pastes = true, peeking = false, readsFolder = true
     func paste(_ s: [Shot]) {}; func copy(_ s: [Shot]) {}; func dropped(_ s: [Shot]) {}; func files(for s: [Shot]) -> [URL] { s.map(\.url) }
-    func peek(_ s: Shot?) {}; func close() {}; func usedIn(_ s: Shot) -> String? { s.url.lastPathComponent == "report.png" ? "T3" : nil }; func kept(_ s: Shot) -> Bool { false }
+    func peek(_ s: Shot?) {}; func close() {}; func usedIn(_ s: Shot) -> String? { s.url.lastPathComponent == "report.png" ? "T3" : nil }; func kept(_ s: Shot) -> Bool { false }; var daysText: String { "2 days" }
     func menu(for s: Shot) -> NSMenu { NSMenu() }; func showKeys() {}; func showSettings() {}
 }
 func rgb(_ h: UInt32) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }

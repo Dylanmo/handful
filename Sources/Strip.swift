@@ -11,6 +11,7 @@ protocol StripHost: AnyObject {
     func close()
     func usedIn(_ s: Shot) -> String?
     func kept(_ s: Shot) -> Bool
+    var daysText: String { get }     // how long Handful keeps its own pictures: "2 days"
     var readsFolder: Bool { get }    // false: macOS does not let Handful look in the screenshot folder
     func menu(for s: Shot) -> NSMenu
     func showKeys()

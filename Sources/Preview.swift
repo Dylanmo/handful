@@ -58,9 +58,16 @@ final class Preview: Plate {
     private var from: NSPoint?, to: NSPoint?
     private static func label(_ s: String) -> NSTextField { let l = NSTextField(labelWithAttributedString: Look.text(s, 13, .regular, Look.soft)); l.sizeToFit(); return l }
 
+    private static let how = "Drag to draw a box"
+    private static func facts(_ s: Shot, _ image: NSImage, _ strip: Strip?) -> String {
+        let px = Thumbs.pixels(s.url) ?? image.size, host = strip?.host
+        return "\(Card.clock(s.date)), \(Int(px.width)) × \(Int(px.height)), \(!s.fromClipboard ? "saved" : host?.kept(s) ?? false ? "kept" : host.map { "in the Trash after \($0.daysText)" } ?? "copied")"
+    }
+
     init?(_ s: Shot, strip: Strip?, room: NSSize) {
         guard let img = Thumbs.load(s.url, side: 2400) else { return nil }
-        let k = min((room.width - 20) / img.size.width, (room.height - 54) / img.size.height, 1), z = NSSize(width: max(60, img.size.width * k).rounded(), height: max(24, img.size.height * k).rounded()), w = max(z.width + 20, 410)
+        let k = min((room.width - 20) / img.size.width, (room.height - 54) / img.size.height, 1), z = NSSize(width: max(1, (img.size.width * k).rounded()), height: max(1, (img.size.height * k).rounded()))
+        let w = max(z.width + 20, 410, ceil(Self.label(Self.facts(s, img, strip)).frame.width + Self.label(Self.how).frame.width) + 54)      // both texts stand under it, also under a narrow one
         shot = s; self.strip = strip; image = img; picture = NSRect(x: ((w - z.width) / 2).rounded(), y: 10, width: z.width, height: z.height)
         super.init(NSSize(width: w, height: z.height + 54), radius: 14)
         foot.frame = NSRect(x: 10, y: picture.maxY + 7, width: w - 20, height: 30); addSubview(foot)
@@ -71,10 +78,10 @@ final class Preview: Plate {
 
     func refresh() {
         needsDisplay = true; foot.subviews.forEach { $0.removeFromSuperview() }
-        let px = Thumbs.pixels(shot.url) ?? image.size, n = boxes.count
-        let a = Self.label(n > 0 ? "⌫ removes the last box" : "\(Card.clock(shot.date)), \(Int(px.width)) × \(Int(px.height)), \(!shot.fromClipboard ? "saved" : strip?.host.kept(shot) ?? false ? "kept" : "in the Trash after 2 days")"); a.setFrameOrigin(NSPoint(x: 2, y: (30 - a.frame.height) / 2)); foot.addSubview(a)
+        let n = boxes.count
+        let a = Self.label(n > 0 ? "⌫ removes the last box" : Self.facts(shot, image, strip)); a.setFrameOrigin(NSPoint(x: 2, y: (30 - a.frame.height) / 2)); foot.addSubview(a)
         guard let s = strip else { return }
-        let b: NSView = n > 0 ? Pill(s.addsShown(n), hot: true) { [weak self] in self?.strip?.addShown() } : Self.label("Drag to draw a box")
+        let b: NSView = n > 0 ? Pill(s.addsShown(n), hot: true) { [weak self] in self?.strip?.addShown() } : Self.label(Self.how)
         b.setFrameOrigin(NSPoint(x: foot.frame.width - b.frame.width - (n > 0 ? 0 : 2), y: (30 - b.frame.height) / 2)); foot.addSubview(b)
     }
     override func draw(_ r: NSRect) {

@@ -40,6 +40,11 @@ extension SelfTest {
                 for y in stride(from: h * 2 / 5, to: h * 3 / 5, by: 3) { for x in stride(from: 0, to: w, by: 6) { if let p = r.colorAt(x: x, y: y), p.redComponent > 0.85, p.greenComponent < 0.45, p.blueComponent < 0.45 { top = min(top, y); low = max(low, y) } } }; return (top, low) }
             let (a, b) = red(600, 12000); ok("ADD-30: on a very long page the box and its number take \(b - a) pixels, not the page", b > a && b - a < 260); let (c, e) = red(1600, 1000); ok("ADD-30: on an ordinary one they are still there", e > c && e - c < 80) }
 
+        do { let d = Desk("days"), s = Strip(width: 900, host: d.app)
+            func look(_ w: Int, _ h: Int) -> (Preview, [NSTextField]) { let u = file(d.store.clipFolder, "look\(w).png", picture(w, h), age: 5, from: Date()), v = Preview(Shot(url: u, date: Date(), bytes: 1, fromClipboard: true), strip: s, room: NSSize(width: 1000, height: 900))!; return (v, v.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.sorted { $0.frame.minX < $1.frame.minX }) }
+            for (n, t) in [(1, "1 day"), (7, "7 days")] { d.app.choices.days = n; ok("BX-09: \(t) chosen: the large picture says that", look(80, 60).1.first?.stringValue.hasSuffix("in the Trash after \(t)") == true) }
+            for (w, h) in [(1179, 2556), (900, 9000), (40, 30), (1600, 1000)] { let (v, l) = look(w, h); ok("BX-10: \(w) x \(h): both texts have room, and the picture has its own shape", l.count == 2 && l[1].frame.minX - l[0].frame.maxX >= 29 && l[1].frame.maxX <= v.frame.width - 20 && abs(v.picture.width - v.picture.height * CGFloat(w) / CGFloat(h)) <= 1 && abs(v.picture.midX - v.frame.width / 2) <= 1) }; d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

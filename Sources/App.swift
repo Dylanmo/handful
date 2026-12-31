@@ -286,6 +286,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     var readsFolder: Bool { !store.blocked }
     func kept(_ s: Shot) -> Bool { store.isKept(s) }
+    var daysText: String { choices.daysText }
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
     /// `instead` is what it says when copying was not the plan: what happened, and what to do now.

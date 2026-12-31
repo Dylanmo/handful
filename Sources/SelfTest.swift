@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 /// Checks that need no permission, touch no real screenshot and never use the real clipboard: Handful --selftest
 enum SelfTest {
     final class Host: StripHost {
-        var log: [String] = [], peeked: Shot?, pastes = true, readsFolder = true
+        var log: [String] = [], peeked: Shot?, pastes = true, readsFolder = true, daysText = "2 days"
         func n(_ s: [Shot]) -> String { s.map { $0.url.deletingPathExtension().lastPathComponent }.joined(separator: ",") }
         func paste(_ s: [Shot]) { log.append("paste " + n(s)) }
         func copy(_ s: [Shot]) { log.append("copy " + n(s)) }
