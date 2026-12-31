@@ -28,6 +28,14 @@ extension SelfTest {
             for f in [t3, nil] as [ChatApp?] { d.front = f; d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-04: a downloaded picture in the screenshot folder is not added, \(f == nil ? "from another app" : "in an AI app")", d.box.got.isEmpty && d.copied == 0 && d.said.first?.hasPrefix("No new screenshots.") == true); d.reset() }
             _ = saved(d, "real.png", 30); d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("ADD-04: the real screenshot next to it is, and the strip shows both", d.box.got == [["real"]] && d.store.recent().count == 2); d.end() }
 
+        do { let h = Host(), pics = [1.0, 2, 3].map { Shot(url: tmp.appendingPathComponent("p\($0).png"), date: Date().addingTimeInterval(-60 * $0), bytes: 1, fromClipboard: true) }; h.readsFolder = false
+            for w in [1016.0, 692, 420, 280] { let s = Strip(width: w, host: h); s.show(pics); let head = s.subviews.first { $0.frame.height == 42 }!, all = head.subviews.sorted { $0.frame.minX < $1.frame.minX }
+                ok("OP-12: folder closed and copied pictures there: the strip of \(Int(w)) says so, and nothing overlaps", all.contains { ($0 as? Pill)?.accessibilityLabel() == "Allow in System Settings" } && (w < 400 || all.contains { $0 is KeyHint && abs($0.frame.width - KeyHint([.word("Can't read your screenshot folder.")]).frame.width) < 1 }) && zip(all, all.dropFirst()).allSatisfy { $0.frame.maxX <= $1.frame.minX } && all.first!.frame.minX >= 0 && all.last!.frame.maxX <= w)
+                s.toggle(pics[0]); ok("OP-12: at \(Int(w)) the button for what you picked stays", head.subviews.contains { ($0 as? Pill)?.accessibilityLabel() == "Add 1 ↩" }) }
+            h.readsFolder = true; let s = Strip(width: 692, host: h); s.show(pics); ok("OP-12: folder open: no warning", !s.subviews.flatMap(\.subviews).contains { ($0 as? Pill)?.accessibilityLabel() == "Allow in System Settings" })
+            let d = Desk("shut"); d.store.saveClipboard(png: picture(76, 60)); d.store.markUsed(d.store.recent(), app: "T3"); try! fm.setAttributes([.posixPermissions: 0], ofItemAtPath: d.store.savedFolder.path); d.app.addNewest(); d.wait { !d.said.isEmpty }; try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: d.store.savedFolder.path)
+            ok("OP-12: ⌥⇧S does not say that there is nothing new when it can't look", d.said.count == 1 && d.said[0].hasPrefix("Handful can't read your screenshot folder.")); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

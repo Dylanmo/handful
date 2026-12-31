@@ -394,7 +394,7 @@ enum SelfTest {
             let p = strip(1016); p.toggle(shots[3]); p.toggle(shots[2]); p.toggle(shots[7]); save(p, "picked-\(d)", dark: dark)
             let n = strip(480); n.toggle(shots[1]); save(n, "narrow-\(d)", dark: dark)
             host.pastes = false; let m = strip(692, docked: false); m.toggle(shots[0]); save(m, "mail-\(d)", dark: dark); host.pastes = true
-            func none() -> Strip { let s = Strip(width: 692, host: host, loadNow: true); s.show([], now: now); return s }; save(none(), "empty-\(d)", dark: dark); host.readsFolder = false; save(none(), "blocked-\(d)", dark: dark); host.readsFolder = true
+            func none() -> Strip { let s = Strip(width: 692, host: host, loadNow: true); s.show([], now: now); return s }; save(none(), "empty-\(d)", dark: dark); host.readsFolder = false; save(none(), "blocked-\(d)", dark: dark); save(strip(692, docked: false), "blocked-some-\(d)", dark: dark); save(strip(420, docked: false), "blocked-narrow-\(d)", dark: dark); host.readsFolder = true
             let l = strip(1016); l.look(at: shots[0]); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "look-\(d)", dark: dark); save(Preview(shots[1], strip: l, room: NSSize(width: 700, height: 420))!, "look-kept-\(d)", dark: dark)
             l.mark(shots[0], CGRect(x: 0.2, y: 0.3, width: 0.25, height: 0.2)); l.mark(shots[0], CGRect(x: 0.6, y: 0.02, width: 0.3, height: 0.3)); save(Preview(shots[0], strip: l, room: NSSize(width: 700, height: 420))!, "boxes-\(d)", dark: dark); save(l, "boxes-strip-\(d)", dark: dark)
         }

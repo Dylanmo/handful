@@ -24,9 +24,9 @@ final class Pill: NSView {
     private let action: () -> Void, label: NSAttributedString, hot: Bool, tint: Bool
     private var over = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
-    init(_ s: String, hot: Bool = false, tint: Bool = false, link: Bool = false, action: @escaping () -> Void) {
+    init(_ s: String, hot: Bool = false, tint: Bool = false, link: Bool = false, blue: Bool = false, action: @escaping () -> Void) {
         self.action = action; self.hot = hot; self.tint = tint
-        label = Look.text(s, link ? 12 : 13, hot || tint || link ? .semibold : .regular, hot ? .white : tint ? Look.link : link ? Look.ink : Look.soft)
+        label = Look.text(s, link ? 12 : 13, hot || tint || link ? .semibold : .regular, hot ? .white : tint || blue ? Look.link : link ? Look.ink : Look.soft)
         super.init(frame: NSRect(x: 0, y: 0, width: ceil(label.size().width) + (hot || tint ? 24 : link ? 12 : 20), height: link ? 22 : 30))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(s)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
@@ -187,7 +187,7 @@ final class Strip: NSView {
     private(set) var boxes: [URL: [CGRect]] = [:]      // drawn in the preview, until the strip closes
     weak var preview: Preview?
     private(set) var fresh: [Shot] = [], lettered: [Shot] = []
-    private var used: Set<URL> = [], looking: Shot?
+    private var used: Set<URL> = [], looking: Shot?, shut = false      // macOS keeps the screenshot folder closed
     private var cards: [Card] = [], focus = 0, anchor: Shot?, beforeClick: [Shot] = [], walked = false
     private let blur = NSVisualEffectView(), scroll = Sideways(), row = Flipped(), head = Flipped(), fade = CAGradientLayer()
     private let loadNow: Bool
@@ -240,7 +240,7 @@ final class Strip: NSView {
 
     func show(_ shots: [Shot], now: Date = Date()) {
         let on = walked && all.indices.contains(focus) ? all[focus] : nil
-        groups = Store.groups(shots, now: now)
+        groups = Store.groups(shots, now: now); shut = !host.readsFolder
         picked = picked.filter { shots.contains($0) }
         used = Set(shots.filter { host.usedIn($0) != nil }.map(\.url)); lettered = Array(shots.filter { !used.contains($0.url) }.prefix(Self.letters.count)); fresh = Store.fresh(shots, now: now) { used.contains($0.url) }
         row.subviews.forEach { $0.removeFromSuperview() }; cards = []
@@ -260,8 +260,8 @@ final class Strip: NSView {
             x = max(cx - 9, end) + 18
         }
         if shots.isEmpty {
-            let l = NSTextField(labelWithAttributedString: Look.text(host.readsFolder ? "No screenshots yet. Take one and it shows up here." : "Handful can't read your screenshot folder.", 13, .regular, Look.soft)); l.sizeToFit(); l.setFrameOrigin(NSPoint(x: 13, y: 26)); row.addSubview(l)
-            if !host.readsFolder { let b = Pill("Allow in System Settings", link: true) { NSWorkspace.shared.open(Access.filesSettings) }; b.setFrameOrigin(NSPoint(x: l.frame.maxX, y: l.frame.midY - b.frame.height / 2)); row.addSubview(b) }
+            let l = NSTextField(labelWithAttributedString: Look.text(shut ? "Handful can't read your screenshot folder." : "No screenshots yet. Take one and it shows up here.", 13, .regular, Look.soft)); l.sizeToFit(); l.setFrameOrigin(NSPoint(x: 13, y: 26)); row.addSubview(l)
+            if shut { let b = Self.allow(); b.setFrameOrigin(NSPoint(x: l.frame.maxX, y: l.frame.midY - b.frame.height / 2)); row.addSubview(b) }
         }
         row.frame = NSRect(x: 0, y: 0, width: max(x + 18, scroll.bounds.width), height: 106)
         focus = on.flatMap { all.firstIndex(of: $0) } ?? 0; walked = on != nil; update()
@@ -270,6 +270,7 @@ final class Strip: NSView {
     /// What Return adds when nothing is picked: the newest, or the one you walked to. Never by itself one that you used already.
     private var ready: Shot? { all.indices.contains(focus) && (walked || !used.contains(all[focus].url)) ? all[focus] : nil }
 
+    private static func allow() -> Pill { Pill("Allow in System Settings", link: true, blue: true) { NSWorkspace.shared.open(Access.filesSettings) } }
     private func update() {
         let ready = ready
         for (i, c) in cards.enumerated() { c.order = picked.firstIndex(of: c.shot).map { $0 + 1 }; c.focused = i == focus && ready != nil && (picked.isEmpty || walked); c.boxes = boxes[c.shot.url] ?? [] }
@@ -288,7 +289,13 @@ final class Strip: NSView {
             views = [keys, Pill("Clear") { [weak self] in self?.clear() }, Pill("Copy") { [weak self] in self.map { $0.host.copy($0.picked) } }, Pill(name, hot: true) { [weak self] in self.map { $0.host.paste($0.picked) } }]
             if !host.pastes { views.remove(at: 2) }     // one Copy is enough
         }
-        while views.count > 1, views.reduce(0, { $0 + $1.frame.width + 12 }) > room { views.removeFirst() }      // a narrow chat shows less
+        func wide(_ v: [NSView]) -> CGFloat { v.reduce(0) { $0 + $1.frame.width + 12 } }
+        // Your saved screenshots are missing here, so that is said first. The hints make room for it, the buttons for what you picked do not
+        var warn: [NSView] = shut ? [KeyHint([.word("Can't read your screenshot folder.")]), Self.allow()] : [], x = t.frame.maxX + 12
+        if !picked.isEmpty, wide(views) + wide(warn) > room { warn = [] }
+        while views.count > (warn.isEmpty ? 1 : 0), wide(views) + wide(warn) > room { views.removeFirst() }      // a narrow chat shows less
+        if wide(warn) > room { if wide(warn) + 12 <= bounds.width { t.removeFromSuperview(); x = 12 } else { warn.removeFirst() } }
+        for v in warn { v.setFrameOrigin(NSPoint(x: x, y: (42 - v.frame.height) / 2)); head.addSubview(v); x = v.frame.maxX + 4 }
         room = bounds.width - 8
         for (i, v) in views.enumerated().reversed() { v.setFrameOrigin(NSPoint(x: room - v.frame.width, y: 6)); head.addSubview(v); room = v.frame.minX - (i > 0 && (v is KeyHint || views[i - 1] is KeyHint) ? 16 : 4) }
     }

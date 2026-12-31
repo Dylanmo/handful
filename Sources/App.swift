@@ -312,10 +312,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         close(); clear(); watcher.check(now: true); target = inFront()
         let all = store.recent(), list = all.filter(Store.sure), copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
         if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }
-        guard !all.isEmpty else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
+        func shut() -> Bool { guard store.blocked else { return false }; say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true); return true }
+        guard !all.isEmpty else { if !shut() { say("No screenshots yet") }; return }
         // Never one that you used already: that is not new, and you would not see that it went in again
         let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
-        guard !shots.isEmpty else { return say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }
+        guard !shots.isEmpty else { if !shut() { say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }; return }
         if inside { paste(shots) } else { bring(shots) }
     }
 
