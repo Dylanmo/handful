@@ -69,7 +69,7 @@ For **⌥X** and **⌥⇧X** macOS asks for one more permission the first time y
 ## What it does with your pictures
 
 - It sends nothing. There is no network code in it, so it also can't tell you about a new version. For that, click Watch, Custom, Releases at the top of this page.
-- It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots.
+- It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots. In any other folder the strip shows every picture, but ⌥⇧S adds only real screenshots.
 - It saves pictures you copy. It skips copies that contain text or a link, and what a password app marks as secret. You can turn this off: Settings, Screenshots.
 - Pictures you copy, and screenshots you take with ⌥X or ⌥⇧X, are stored in Handful's own folder: `~/Library/Application Support/Handful`. After 2 days they go to the Trash. You can make that 1 or 7 days. To keep one: right-click, Keep.
 - To add a picture, it uses your clipboard for a moment and then puts back what was on it.

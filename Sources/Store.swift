@@ -61,6 +61,9 @@ final class Store {
     /// macOS marks its own screenshots. On the Desktop (the standard place) other pictures lie around too, so there only marked ones count.
     static func marked(_ u: URL) -> Bool { getxattr(u.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 }
 
+    /// May go into a chat without you seeing it first: a real screenshot, or one from Handful's own folder.
+    static func sure(_ s: Shot) -> Bool { s.fromClipboard || marked(s.url) }
+
     private func list(_ folder: URL, clip: Bool) -> [Shot] {
         let onlyMarked = !clip && folder.lastPathComponent == "Desktop"
         let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]

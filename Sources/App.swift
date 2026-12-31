@@ -310,7 +310,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
         close(); clear(); watcher.check(now: true); target = inFront()
-        let all = store.recent(), list = all, copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
+        let all = store.recent(), list = all.filter(Store.sure), copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
         if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }
         guard !all.isEmpty else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
         // Never one that you used already: that is not new, and you would not see that it went in again

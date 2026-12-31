@@ -24,6 +24,10 @@ extension SelfTest {
             func w(_ p: Int, _ size: Double, _ alpha: Double = 1) -> [String: Any] { [kCGWindowOwnerPID as String: pid_t(p), kCGWindowLayer as String: 101, kCGWindowAlpha as String: alpha, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: size, height: size).dictionaryRepresentation] }
             ok("NW-03: only something you can see of macOS's own screenshot tool counts", App.shown([w(4, 900), w(5, 160)], 5) && !App.shown([w(4, 900), w(5, 160, 0), w(5, 1)], 5) && !App.shown([], 5)) }
 
+        do { let d = Desk("download"); d.may = [me, "T3"]; _ = file(d.store.savedFolder, "private.png", picture(70, 50), age: 5, from: Date())
+            for f in [t3, nil] as [ChatApp?] { d.front = f; d.app.addNewest(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-04: a downloaded picture in the screenshot folder is not added, \(f == nil ? "from another app" : "in an AI app")", d.box.got.isEmpty && d.copied == 0 && d.said.first?.hasPrefix("No new screenshots.") == true); d.reset() }
+            _ = saved(d, "real.png", 30); d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("ADD-04: the real screenshot next to it is, and the strip shows both", d.box.got == [["real"]] && d.store.recent().count == 2); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
