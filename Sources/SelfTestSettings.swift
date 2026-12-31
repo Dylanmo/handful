@@ -102,7 +102,7 @@ extension SelfTest {
         ok("no word is left open in any step or drawing", books.count == 4 && !books.contains { b in "\(b.clip.n)\(b.steps)".range(of: "\\{[a-z0-9]+\\}", options: .regularExpression) != nil } && books[0].steps[3].t.contains("T3 Code (Beta)"))
         let dutch = ["nl": ["ACCESSIBILITY_ADD_CHOOSE_APPS": "Kies apps"], "en": ["ACCESSIBILITY_ADD_CHOOSE_APPS": "Choose Apps"]] as [String: Any], words = StepBook.words(dutch, ["nl-NL"])
         ok("the steps use the words of the Mac, and English where one is missing", words == ["choose": "Kies apps"] && StepBook.make(.first, app: "Claude", era: .perApp, mac: words)!.steps[2].t == "Click the blue “Kies apps”" && StepBook.make(.first, app: "Claude", era: .perApp, mac: [:])!.steps[2].t == "Click the blue “Choose Apps”")
-        ok("macOS still has these words where Handful looks", m.version.majorVersion < 27 || StepBook.mac["choose"] != nil)
+        ok("macOS still has these words where Handful looks", Access.era(m.version) != .perApp || StepBook.mac["choose"] != nil)
         let scr = NSRect(x: 0, y: 0, width: 1440, height: 875), z = NSSize(width: 424, height: 480)
         func over(_ w: NSRect) -> (Bool, Bool) { let f = NSRect(origin: StepsCard.beside(w, z, in: scr), size: z); return (f.intersects(w), scr.contains(f)) }
         ok("the card: right of System Settings, else left of it, never over it", over(NSRect(x: 100, y: 200, width: 720, height: 600)) == (false, true) && over(NSRect(x: 700, y: 200, width: 720, height: 600)) == (false, true) && over(.zero).1); ok("no room on either side: still on the screen", over(NSRect(x: 360, y: 100, width: 720, height: 700)).1)
