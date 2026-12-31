@@ -66,6 +66,12 @@ extension SelfTest {
         do { let d = Desk("off"), p = picture(75, 60), a = saved(d, "a.png", 5, p); try! fm.createDirectory(at: d.app.sent, withIntermediateDirectories: true); _ = file(d.app.sent, "t.png", p, age: 1, from: Date()); func look() { var ready = false; d.app.findPasted { ready = true }; d.wait { ready } }
             d.app.choices.turn(t3, on: false); look(); ok("AD-28: T3 Code turned off: its pictures are left alone", d.store.usedIn(a) == nil); d.app.choices.turn(t3, on: true); look(); ok("AD-28: turned on again: it counts what you pasted yourself", d.store.usedIn(a) == "T3"); d.end() }
 
+        do { let b = NSPasteboard(name: .init("handful.passing.\(getpid())")), l = Loan(b), mark = NSPasteboard.PasteboardType("org.nspasteboard.TransientType"), files = (1...3).map { file(tmp, "pass\($0).png", picture(60, 40), age: 0, from: Date()) }; func has() -> Bool { b.types?.contains(mark) ?? false }
+            func names() -> [String] { (b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.lastPathComponent) }
+            b.clearContents(); b.setString("mine", forType: .string); let t = l.take(files); ok("ADD-25: what is lent for a moment is marked as passing by, and the three files still paste in order", has() && names() == files.map(\.lastPathComponent) && b.pasteboardItems?.count == 3)
+            ok("ADD-25: your own text comes back whole, marked too", l.giveBack(t) && has() && b.string(forType: .string) == "mine" && b.pasteboardItems?.count == 1); let again = l.take(files); ok("ADD-25: a second time too", l.giveBack(again) && has() && b.string(forType: .string) == "mine")
+            b.clearContents(); let none = l.take(files); ok("ADD-25: an empty clipboard comes back empty", l.giveBack(none) && (b.types ?? []).isEmpty); Paster.write(files, to: b); ok("ADD-25: copied to stay: no mark, so a clipboard manager keeps it", !has()); b.releaseGlobally() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

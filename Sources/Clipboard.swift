@@ -55,9 +55,9 @@ final class Loan {
     var running: Bool { board.changeCount == mine }
     func has(_ turn: Int) -> Bool { running && turn == mine }
     /// Puts the files on the clipboard. The number that comes back belongs to this turn.
-    func take(_ urls: [URL]) -> Int { if !running { old = Paster.snapshot(board) }; Paster.write(urls, to: board); mine = board.changeCount; return mine }
+    func take(_ urls: [URL]) -> Int { if !running { old = Paster.snapshot(board) }; Paster.write(urls, to: board); Paster.passing(board); mine = board.changeCount; return mine }
     /// Not when something new was copied meanwhile, or when a later turn is still busy.
-    func giveBack(_ turn: Int) -> Bool { guard has(turn) else { return false }; Paster.restore(old, to: board); old = []; mine = -1; return true }
+    func giveBack(_ turn: Int) -> Bool { guard has(turn) else { return false }; Paster.restore(old, to: board); Paster.passing(board); old = []; mine = -1; return true }
     /// Handful quits: now, not in a moment.
     func end() { if running { _ = giveBack(mine) } }
     /// The files stay on the clipboard, for the user to paste.
@@ -69,6 +69,9 @@ enum Paster {
         board.clearContents()
         board.writeObjects(urls.map { $0 as NSURL })
     }
+    /// Asks clipboard managers not to keep this: the files are there for a moment, and what comes back they have already. See nspasteboard.org.
+    static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    static func passing(_ board: NSPasteboard) { guard let t = board.types, !t.isEmpty, !t.contains(transient) else { return }; board.addTypes([transient], owner: nil); board.setData(Data(), forType: transient) }
     static func snapshot(_ board: NSPasteboard = .general) -> [NSPasteboardItem] {
         (board.pasteboardItems ?? []).map { old in
             let new = NSPasteboardItem()
