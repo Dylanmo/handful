@@ -40,7 +40,8 @@ enum Marks {
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: own, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h)); c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: 1, y: -1)
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
-        draw(boxes, in: NSRect(x: 0, y: 0, width: w, height: h), max(1, CGFloat(max(w, h)) / 1100)); NSGraphicsContext.restoreGraphicsState()
+        draw(boxes, in: NSRect(x: 0, y: 0, width: w, height: h), max(1, CGFloat(min(max(w, h), 2 * min(w, h))) / 1100))      // a very long page: by its short side, or the number covers it
+       ; NSGraphicsContext.restoreGraphicsState()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let to = folder.appendingPathComponent("\(Store.base(s.url)) (\(name(boxes.count))).png")
         guard let out = c.makeImage(), let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }

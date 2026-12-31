@@ -36,6 +36,10 @@ extension SelfTest {
             let d = Desk("shut"); d.store.saveClipboard(png: picture(76, 60)); d.store.markUsed(d.store.recent(), app: "T3"); try! fm.setAttributes([.posixPermissions: 0], ofItemAtPath: d.store.savedFolder.path); d.app.addNewest(); d.wait { !d.said.isEmpty }; try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: d.store.savedFolder.path)
             ok("OP-12: ⌥⇧S does not say that there is nothing new when it can't look", d.said.count == 1 && d.said[0].hasPrefix("Handful can't read your screenshot folder.")); d.end() }
 
+        do { func red(_ w: Int, _ h: Int) -> (Int, Int) { let u = file(tmp, "long\(h).png", picture(w, h), age: 0, from: Date()), c = Marks.copy(Shot(url: u, date: Date(), bytes: 1, fromClipboard: true), [CGRect(x: 0.2, y: 0.5, width: 0.4, height: 0.01)], to: tmp.appendingPathComponent("long"))!, r = NSBitmapImageRep(data: try! Data(contentsOf: c.url))!; var top = h, low = 0
+                for y in stride(from: h * 2 / 5, to: h * 3 / 5, by: 3) { for x in stride(from: 0, to: w, by: 6) { if let p = r.colorAt(x: x, y: y), p.redComponent > 0.85, p.greenComponent < 0.45, p.blueComponent < 0.45 { top = min(top, y); low = max(low, y) } } }; return (top, low) }
+            let (a, b) = red(600, 12000); ok("ADD-30: on a very long page the box and its number take \(b - a) pixels, not the page", b > a && b - a < 260); let (c, e) = red(1600, 1000); ok("ADD-30: on an ordinary one they are still there", e > c && e - c < 80) }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
