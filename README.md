@@ -36,7 +36,7 @@ brew install --cask dylanmo/tap/handful
 | **Return** | adds what you picked to the chat. Nothing picked? Then the newest, or the one you walked to with the arrows |
 | **⇧ Return** | adds all new ones. New means: taken in the last half hour, after the last one you used |
 | **Double-click** | adds that one at once, together with what you already picked |
-| **⌥⇧S** | adds the newest one, without opening the strip. From another app it adds all new ones |
+| **⌥⇧S** | adds the newest one, without opening the strip. From another app it adds all new ones. It never adds one that you used already |
 | **⌥X** | takes a screenshot and adds it to your open chat |
 | **⌥⇧X** | takes a screenshot, then you choose the chat and press ⌘V |
 | **Space** | looks closer. Drag over the large picture to draw boxes with a number, so you can write "2 is too small" |

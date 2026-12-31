@@ -55,8 +55,9 @@ enum SelfTest {
 
     static func run() -> Never {
         _ = NSApplication.shared; setbuf(stdout, nil)      // so the last line is there when a check crashes
-        // The two halves do not need each other: "--selftest strip" and "--selftest settings" can run side by side. Without a word: both
+        // The parts do not need each other: "--selftest strip", "--selftest settings" and "--selftest fixes" can run side by side. Without a word: all three
         if CommandLine.arguments.last == "settings" { let n = settings(); print(n == 0 ? "ALL PASS" : "\(n) FAILED"); exit(n == 0 ? 0 : 1) }
+        if CommandLine.arguments.last == "fixes" { let n = fixes(); print(n == 0 ? "ALL PASS" : "\(n) FAILED"); exit(n == 0 ? 0 : 1) }
         var bad = 0
         func ok(_ n: String, _ c: Bool) { print((c ? "PASS " : "FAIL ") + n); if !c { bad += 1 } }
         let fm = FileManager.default, saved = tmp.appendingPathComponent("saved"); try! fm.createDirectory(at: saved, withIntermediateDirectories: true)
@@ -250,7 +251,7 @@ enum SelfTest {
         let me = NSRunningApplication.current; away.inFront = { me }; away.running = { $0 == App.t3 ? me : nil }; away.here = { $0 == .t3 ? App.t3 : nil }; away.shows = false; away.may = { _ in true }
         away.addNewest(); settle(1); ok("⌥⇧S in another app: T3 comes to the front and gets everything new, oldest first", good.raised == 1 && good.got == [[name(f2), name(f1)]] && told.isEmpty)
         spin(1.7); ok("your clipboard is back after that", b3.string(forType: .string) == "mine")
-        away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["No new screenshots to add."] && good.raised == 1); told = []; good.got = []
+        away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["No new screenshots. Press ⌥S to pick an older one."] && good.raised == 1); told = []; good.got = []
         let f4 = st3.saveClipboard(png: picture(92, 60))!; good.comes = false; away.addNewest(); settle(1); ok("T3 does not come: the picture is copied", told == ["Couldn't switch to T3 Code. Go there and press ⌘V."] && good.got.isEmpty && st3.usedIn(st3.recent()[0]) == nil); told = []; good.comes = true
         // One key: a screenshot straight into the chat
         var asked2: [Bool] = [], shotsTaken = 0, picture9: Data? = picture(93, 60); away.askShoot = { asked2.append($0) }; away.mayShoot = { false }; away.capture = { to, done in shotsTaken += 1; if let p = picture9 { try! p.write(to: to) }; done() }
@@ -368,7 +369,7 @@ enum SelfTest {
 
         ok("your own clipboard was not touched", !((NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).contains { $0.path.contains(tmp.lastPathComponent) })
         try? fm.removeItem(at: tmp); defs.removePersistentDomain(forName: suite)
-        if CommandLine.arguments.last != "strip" { bad += settings() }
+        if CommandLine.arguments.last != "strip" { bad += settings() + fixes() }
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 

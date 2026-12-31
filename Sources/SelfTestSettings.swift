@@ -18,12 +18,14 @@ extension SelfTest {
             override func drop(_ id: UInt32) { now[id] = nil }
         }
         let keys = Keys()
+        /// All of them stay until the test ends: a window may still draw itself when its part of the test is over.
+        private static var all: [Desk] = []
         init(_ n: String, here: [ChatApp] = ChatApp.all, open: [ChatApp] = ChatApp.all) {
             name = "handful.desk.\(getpid()).\(n)"; prefs = UserDefaults(suiteName: name)!; board = NSPasteboard(name: .init(name)); board.clearContents(); box = GoodBox(board)
             let d = tmp.appendingPathComponent(n); store = Store(savedFolder: d.appendingPathComponent("saved"), base: d.appendingPathComponent("base"), defaults: prefs)
             try! FileManager.default.createDirectory(at: d.appendingPathComponent("saved"), withIntermediateDirectories: true)
             app = App(store: store, prefs: prefs, board: board, chat: box, cache: d.appendingPathComponent("cache"), sent: d.appendingPathComponent("sent"))
-            self.here = here; for (i, c) in ChatApp.all.enumerated() where open.contains(c) { self.open[c] = Self.actors[i % Self.actors.count] }
+            Self.all.append(self); self.here = here; for (i, c) in ChatApp.all.enumerated() where open.contains(c) { self.open[c] = Self.actors[i % Self.actors.count] }
             app.shows = false; app.hot = keys; app.onSay = { [unowned self] in said.append($0) }; app.here = { [unowned self] c in self.here.contains(c) ? c.bundles[0] : nil }
             app.running = { [unowned self] b in ChatApp.of(b).flatMap { self.open[$0] } }; app.may = { [unowned self] b in b.map { x in may.contains(ChatApp.of(x)?.name ?? self.open.first { $0.value.bundleIdentifier == x }?.key.name ?? x) } ?? may.contains("all") }
             app.known = { [unowned self] a in a?.processIdentifier == getpid() ? front : self.open.first { $0.value.processIdentifier == a?.processIdentifier }?.key }; app.browser = { [unowned self] _ in web ? Browser.files : nil }

@@ -304,11 +304,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
         close(); clear(); watcher.check(now: true); target = inFront()
-        let list = store.recent(); guard let s = list.first else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
-        if ai(target) != nil { return paste([s]) }
-        let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
-        guard !shots.isEmpty else { return say("No new screenshots to add.") }
-        bring(shots)
+        let all = store.recent(), list = all; guard !all.isEmpty else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
+        // Never one that you used already: that is not new, and you would not see that it went in again
+        let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
+        guard !shots.isEmpty else { return say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }
+        if inside { paste(shots) } else { bring(shots) }
     }
 
     // MARK: One key: take a screenshot, straight into the chat
