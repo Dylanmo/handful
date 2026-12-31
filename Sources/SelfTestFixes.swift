@@ -45,6 +45,11 @@ extension SelfTest {
             for (n, t) in [(1, "1 day"), (7, "7 days")] { d.app.choices.days = n; ok("BX-09: \(t) chosen: the large picture says that", look(80, 60).1.first?.stringValue.hasSuffix("in the Trash after \(t)") == true) }
             for (w, h) in [(1179, 2556), (900, 9000), (40, 30), (1600, 1000)] { let (v, l) = look(w, h); ok("BX-10: \(w) x \(h): both texts have room, and the picture has its own shape", l.count == 2 && l[1].frame.minX - l[0].frame.maxX >= 29 && l[1].frame.maxX <= v.frame.width - 20 && abs(v.picture.width - v.picture.height * CGFloat(w) / CGFloat(h)) <= 1 && abs(v.picture.midX - v.frame.width / 2) <= 1) }; d.end() }
 
+        do { let d = Desk("still-new", here: [t3], open: [t3]), a = saved(d, "a.png", 5); d.box.comes = false; d.app.addNewest(); d.wait { !d.said.isEmpty }
+            ok("NEW-01: no permission, and T3 Code does not come: copied, but still new", d.said == [App.away("T3 Code")] && d.copied == 1 && d.store.usedIn(a) == nil); d.reset(); d.box.comes = true
+            d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-01: the next ⌥⇧S takes it again, and then it is used", d.said.first?.hasPrefix("Copied.") == true && d.store.usedIn(a) == "T3"); d.reset()
+            let b = saved(d, "b.png", 1); d.may = ["T3"]; d.box.takes = false; d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("AD-15: the app's Paste does not answer: it says so, it stays copied, and it is still new", d.said == [App.refused("T3 Code")] && d.copied == 1 && d.store.usedIn(b) == nil); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

@@ -422,8 +422,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         let b = a.bundleIdentifier ?? c.bundles[0], far = target?.processIdentifier != a.processIdentifier && apps().count > 1
         guard allowed(b) else {
             return ready(shots, for: c) { n in
-                self.store.markUsed(shots, app: c.name); let gone = self.gone(c, b)
-                self.chat.raise(a) { ok in self.say(ok ? Self.copied(n, of: shots.count) + c.note(n) + gone : Self.away(c.full), stay: !ok || !gone.isEmpty) }
+                self.chat.raise(a) { ok in if ok { self.store.markUsed(shots, app: c.name) }; let gone = ok ? self.gone(c, b) : ""; self.say(ok ? Self.copied(n, of: shots.count) + c.note(n) + gone : Self.away(c.full), stay: !ok || !gone.isEmpty) }
             }
         }
         chat.raise(a) { [weak self] ok in
@@ -457,10 +456,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             guard loan.has(turn) else { chat.trace("not pasted: the clipboard is not ours any more"); return yours("") }
             guard let pid, inFront()?.processIdentifier == pid else { chat.trace("not pasted: in front \(inFront()?.bundleIdentifier ?? "nothing")"); return yours(Self.left(full)) }
             chat.paste(into: pid) { ok in
+                guard ok else { self.chat.trace("not pasted: the Paste of \(name) did not answer"); return yours(Self.refused(full)) }
                 self.store.markUsed(shots, app: name)
                 // With two or more AI apps, and you were somewhere else: which one was it?
-                let said = (tell ? "Added to \(full)." : "") + (app?.note(urls.count) ?? ""); if ok, !said.isEmpty { self.say(said.trimmingCharacters(in: .whitespaces)) }
-                guard ok else { self.chat.trace("not pasted: the Paste of \(name) did not answer"); return yours(Self.refused(full)) }
+                let said = (tell ? "Added to \(full)." : "") + (app?.note(urls.count) ?? ""); if !said.isEmpty { self.say(said.trimmingCharacters(in: .whitespaces)) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.loan.giveBack(turn) { self.watcher.ignoreCurrent() } }
             }
         }

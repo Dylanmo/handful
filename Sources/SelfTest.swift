@@ -25,7 +25,7 @@ enum SelfTest {
     final class Thief: ChatBox { let board: NSPasteboard; init(_ b: NSPasteboard) { board = b }; override func focus(_ pid: pid_t, seconds: Double, done: @escaping (Bool) -> Void) { board.clearContents(); board.setString("newer", forType: .string); done(false) } }
     /// T3 as it should be: comes to the front, has a message box, takes the paste. It writes down what was on the clipboard.
     final class GoodBox: ChatBox {
-        let board: NSPasteboard; var raised = 0, searched = 0, comes = true, opens = true, got: [[String]] = []
+        let board: NSPasteboard; var raised = 0, searched = 0, comes = true, takes = true, opens = true, got: [[String]] = []
         init(_ b: NSPasteboard) { board = b }
         var front: (NSRunningApplication) -> Void = { _ in }
         override func raise(_ a: NSRunningApplication, done: @escaping (Bool) -> Void) { raised += 1; if comes { front(a) }; done(comes) }
@@ -33,7 +33,7 @@ enum SelfTest {
         var cursor = true
         override func typing(_ pid: pid_t, _ bundle: String, seconds: Double, done: @escaping (Bool) -> Void) { done(cursor) }
         override func search(_ pid: pid_t, done: @escaping (Bool) -> Void) { searched += 1; done(opens) }
-        override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { got.append((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.deletingPathExtension().lastPathComponent }); done(true) }
+        override func paste(into pid: pid_t, done: @escaping (Bool) -> Void) { got.append((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.deletingPathExtension().lastPathComponent }); done(takes) }
     }
     static let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("handful-test-\(getpid())")
 
