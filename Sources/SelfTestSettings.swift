@@ -11,13 +11,20 @@ extension SelfTest {
         var here: [ChatApp] = [], open: [ChatApp: NSRunningApplication] = [:], front: ChatApp?, web = false, may: Set<String> = [], said: [String] = [], launched: [String] = [], links: [String] = []
         /// Real processes that play the AI apps. Nothing is done to them: the box is a pretended one.
         static let actors = ["com.apple.finder", "com.apple.dock", "com.apple.systemuiserver", "com.apple.WindowManager"].compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+        /// Shortcuts that only exist here, so the Handful you are using keeps its own. Like macOS it gives the same keys only once.
+        final class Keys: HotKeys {
+            var now: [UInt32: Combo] = [:], others: [Combo] = []
+            override func set(_ id: UInt32, _ c: Combo, action: @escaping () -> Void) -> Bool { now[id] = nil; guard !others.contains(c), !now.values.contains(c) else { return false }; now[id] = c; return true }
+            override func drop(_ id: UInt32) { now[id] = nil }
+        }
+        let keys = Keys()
         init(_ n: String, here: [ChatApp] = ChatApp.all, open: [ChatApp] = ChatApp.all) {
             name = "handful.desk.\(getpid()).\(n)"; prefs = UserDefaults(suiteName: name)!; board = NSPasteboard(name: .init(name)); board.clearContents(); box = GoodBox(board)
             let d = tmp.appendingPathComponent(n); store = Store(savedFolder: d.appendingPathComponent("saved"), base: d.appendingPathComponent("base"), defaults: prefs)
             try! FileManager.default.createDirectory(at: d.appendingPathComponent("saved"), withIntermediateDirectories: true)
             app = App(store: store, prefs: prefs, board: board, chat: box, cache: d.appendingPathComponent("cache"), sent: d.appendingPathComponent("sent"))
             self.here = here; for (i, c) in ChatApp.all.enumerated() where open.contains(c) { self.open[c] = Self.actors[i % Self.actors.count] }
-            app.shows = false; app.onSay = { [unowned self] in said.append($0) }; app.here = { [unowned self] c in self.here.contains(c) ? c.bundles[0] : nil }
+            app.shows = false; app.hot = keys; app.onSay = { [unowned self] in said.append($0) }; app.here = { [unowned self] c in self.here.contains(c) ? c.bundles[0] : nil }
             app.running = { [unowned self] b in ChatApp.of(b).flatMap { self.open[$0] } }; app.may = { [unowned self] b in b.map { x in may.contains(ChatApp.of(x)?.name ?? self.open.first { $0.value.bundleIdentifier == x }?.key.name ?? x) } ?? may.contains("all") }
             app.known = { [unowned self] a in a?.processIdentifier == getpid() ? front : self.open.first { $0.value.processIdentifier == a?.processIdentifier }?.key }; app.browser = { [unowned self] _ in web ? Browser.files : nil }
             app.inFront = { [unowned self] in box.raised > 0 && last != nil ? last : NSRunningApplication.current }; app.link = { [unowned self] in links.append($0.absoluteString); return true }; app.launch = { [unowned self] in launched.append($0) }
@@ -60,7 +67,7 @@ extension SelfTest {
         let before = e.store.recent().count; e.board.clearContents(); e.app.shoot(choose: true); e.key(23); ok("a number that is not there does nothing", e.app.chooser != nil); e.key(13, .command); e.wait { !e.said.isEmpty }
         ok("closed without choosing: kept with your screenshots, clipboard untouched", e.said == ["Not added. Press ⌥S to find it with your screenshots."] && e.store.recent().count == before + 1 && e.copied == 0); e.reset()
         e.app.choices.rule = .ask; e.app.shoot(); e.key(18); e.wait { !e.said.isEmpty }; ok("⌥X with “ask each time”: straight into the open chat, and it says which", e.box.got.count == 1 && e.box.searched == 0 && e.said == ["Added to T3 Code."]); e.reset()
-        e.app.addNewest(); e.wait { e.app.chooser != nil || !e.said.isEmpty }; e.app.chooser?.cancel(); ok("⌥⇧S asks too, and cancelling says nothing: nothing was taken", e.said.isEmpty || e.said == ["No new screenshots to add."]); e.reset()
+        _ = file(e.store.savedFolder, "new.png", picture(990, 60), age: 0, from: Date().addingTimeInterval(1)); e.app.addNewest(); e.wait { e.app.chooser != nil || !e.said.isEmpty }; let row = e.app.chooser != nil; e.app.chooser?.cancel(); ok("⌥⇧S asks too, and cancelling says nothing: nothing was taken", row && e.said.isEmpty && e.app.chooser == nil); e.reset()
         e.board.clearContents(); e.app.shoot(); e.wait { e.app.chooser != nil }; let first = e.app.chooser; e.app.shoot(); e.wait { e.app.chooser != nil && e.app.chooser !== first }
         ok("pressed again while the row is open: the first one closes, the new one works", e.said == ["Not added. Press ⌥S to find it with your screenshots."] && e.app.chooser != nil); e.said = []; e.key(18); e.wait { !e.said.isEmpty }; ok("and takes your number", e.said == ["Added to T3 Code."] && e.app.chooser == nil); e.reset()
         e.app.choices.rule = .last; e.app.choices.web = true; e.web = true; e.app.shoot(); e.wait { !e.said.isEmpty }; ok("⌥X where you chat in the browser: copied, and no app comes to the front", e.said == ["Copied. Press ⌘V to paste."] && e.box.raised == 0 && e.copied == 1); e.reset()
@@ -104,6 +111,15 @@ extension SelfTest {
         m.take(press(53)); ok("Esc keeps the old ones", m.recording == nil && m.key(.open) == "⌥S"); m.record(.main(.open)); m.record(.main(.open)); ok("a second click too", m.recording == nil)
         // With Control and Command: the real keys would be taken away for a moment from the Handful you are using
         m.record(.main(.open)); m.take(press(5, [.command, .option, .control])); ok("new keys work and are remembered", m.recording == nil && m.key(.open) == "⌃⌥⌘G" && m.note == "⌃⌥⌘G works from now on."); m.record(.app(1)); m.take(press(4, [.command, .option, .control])); ok("a key for one app", Slot.app(1).combo(s.prefs)?.label == "⌃⌥⌘H")
+        let all = Set(1...4 as ClosedRange<UInt32>); s.app.turn(claude, on: false); ok("the key of an app that is off does nothing, and is kept", s.keys.now[11] == nil && Slot.app(1).combo(s.prefs) != nil); s.app.turn(claude, on: true); ok("turned on again: it works again", s.keys.now[11]?.label == "⌃⌥⌘H")
+        s.app.turn(claude, on: false); m.record(.main(.open)); m.take(press(4, [.command, .option, .control])); ok("you can use those keys for something else meanwhile", m.key(.open) == "⌃⌥⌘H" && Slot.app(1).combo(s.prefs) == nil); s.app.turn(claude, on: true)
+        m.record(.main(.shoot)); m.take(press(1, .option)); ok("⌥S for something else", m.key(.shoot) == "⌥S"); m.normal(); ok("Restore Defaults, also when one has the keys of another", m.keys == ["open": "⌥S", "newest": "⌥⇧S", "shoot": "⌥X", "choose": "⌥⇧X"] && Set(s.keys.now.keys) == all && m.note.hasPrefix("Back to"))
+        m.record(.main(.choose)); m.take(press(5, [.command, .option, .control])); s.keys.others = [.choose]; m.normal(); ok("one of them is taken: nothing changes, and all still work", m.key(.choose) == "⌃⌥⌘G" && Set(s.keys.now.keys) == all && m.note == "⌥⇧X can't be used: another app has it. Your shortcuts stay as they were."); s.keys.others = []
+        m.lost = { $0 == .open ? "ś" : $0 == .shoot ? "ź" : nil }; m.keepLetters(); ok("“Use ⌃⌥ Instead” changes only the ones where you lose a letter", m.keys == ["open": "⌃⌥S", "newest": "⌥⇧S", "shoot": "⌃⌥X", "choose": "⌃⌥⌘G"] && Set(s.keys.now.keys) == all && m.losing.isEmpty && m.note == "Changed. Your letters work again."); m.lost = { _ in nil }; m.normal()
+        m.record(.main(.open)); m.take(press(5, [.command, .option, .control])); m.record(.app(1)); m.take(press(4, [.command, .option, .control]))
+        // The card next to System Settings
+        s.app.showCard(); s.app.card?.close(); ok("closing the card brings Permissions back", s.app.card == nil && s.app.settings != nil && m.part == .permissions); s.app.showCard(); m.part = .about; s.app.shoot(); ok("you go on while the card is open: it goes, and Settings stays away", s.app.card == nil && m.part == .about)
+        s.wait { !s.box.got.isEmpty || !s.said.isEmpty }; s.reset()
         m.record(.app(1)); m.take(press(51)); ok("⌫ removes it", Slot.app(1).combo(s.prefs) == nil && m.note == "Removed."); s.app.pause(true)
         let mine = [Combo(key: kVK_Space, mods: cmdKey)]; ok("knows who has a key", Taken.by(mine[0], system: mine) == "macOS" && Taken.by(Combo(key: kVK_ANSI_V, mods: cmdKey), system: []) == "every app, to paste" && Taken.by(Combo(key: kVK_Space, mods: optionKey), system: []) { _ in true } == "ChatGPT and Gemini" && Taken.by(Combo(key: kVK_Space, mods: optionKey), system: []) { $0 == gemini } == "Gemini" && [Combo.open, .newest, .shoot, .choose].allSatisfy { Taken.by($0, system: []) { _ in true } == nil })
         let boards = (TISCreateInputSourceList([kTISPropertyInputSourceType: kTISTypeKeyboardLayout] as CFDictionary, true)?.takeRetainedValue() as? [TISInputSource] ?? []).compactMap { Letters.layout($0) }

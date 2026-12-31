@@ -58,7 +58,7 @@ final class SettingsModel: ObservableObject {
     }
     var lastUsed: ChatApp? { let l = c.byUse(on); return l.first { app.opened($0) != nil } ?? l.first }
     func choose(_ r: Choices.Rule) { set { if r == .same, !on.contains(where: { $0.name == c.home }) { c.home = lastUsed?.name }; c.rule = r } }
-    func turn(_ a: ChatApp, _ on: Bool) { set { c.turn(a, on: on) }; look() }
+    func turn(_ a: ChatApp, _ on: Bool) { set { app.turn(a, on: on) }; look() }
 
     // MARK: Permissions
 
@@ -123,19 +123,24 @@ final class SettingsModel: ObservableObject {
         if e.keyCode == 53, bare { stop(); note = ""; return }
         if case .app = s, [51, 117].contains(e.keyCode), bare { stop(); _ = app.change(s, nil); note = "Removed."; return }
         guard let k = Combo(e) else { note = "Use it together with ⌘, ⌥ or ⌃."; return }
-        if let o = Slot.all.first(where: { $0 != s && $0.combo(app.prefs) == k }) { note = "\(k.label) is already used for “\(o.title)”. Press other keys."; return }
+        let same = Slot.all.filter { $0 != s && $0.combo(app.prefs) == k }
+        if let o = same.first(where: app.live) { note = "\(k.label) is already used for “\(o.title)”. Press other keys."; return }
         if let who = taken(k) { note = "\(k.label) is used by \(who). Press other keys."; return }
-        stop(); note = app.change(s, k) ? "\(k.label) works from now on." : "\(k.label) is taken by another app. The old one stays."
+        stop(); same.forEach { $0.save(nil, app.prefs) }      // of an app that is turned off: you can't see that one, and you want the keys here
+        note = app.change(s, k) ? "\(k.label) works from now on." : "\(k.label) is taken by another app. The old one stays."
     }
     func stop() { if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }; if recording != nil { recording = nil; app.pause(false) } }
-    /// All of these at once. When one is taken, the others still change, and it says which one.
+    /// All of these at once, or none.
     private func change(_ all: [(Slot, Combo?)], _ said: String) {
-        stop(); let bad = all.filter { !app.change($0.0, $0.1) }
-        note = bad.isEmpty ? said : "Taken by another app: \(bad.compactMap { ($0.1 ?? { if case .main(let s) = $0 { return s.normal }; return nil }($0.0))?.label }.joined(separator: ", ")). The old one stays."
+        stop(); let bad = app.change(all); note = bad.isEmpty ? said : "\(bad.map(\.label).joined(separator: " and ")) can't be used: another app has \(bad.count == 1 ? "it" : "them"). Your shortcuts stay as they were."
     }
     func normal() { change(Slot.all.map { ($0, nil) }, "Back to ⌥S, ⌥⇧S, ⌥X and ⌥⇧X.") }
-    /// The same letters, with Control added: that types nothing on any keyboard.
-    func keepLetters() { change(Shortcut.allCases.map { (.main($0), Combo(key: $0.normal.key, mods: $0.normal.mods | controlKey)) }, "Changed. Your letters work again.") }
+    /// The same keys with Control added, only where you lose a letter: that types nothing on any keyboard.
+    func keepLetters() {
+        let new = Shortcut.allCases.compactMap { s -> (Slot, Combo?)? in let k = s.combo(app.prefs); return lost(k) == nil ? nil : (.main(s), Combo(key: k.key, mods: k.mods | controlKey)) }
+        if let o = Slot.all.first(where: { s in app.live(s) && !new.contains { $0.0 == s } && new.contains { $0.1 == s.combo(app.prefs) } }) { note = "\(o.combo(app.prefs)?.label ?? "") is already used for “\(o.title)”. Change that one first."; return }
+        change(new, "Changed. Your letters work again.")
+    }
 
     // MARK: Screenshots, General
 

@@ -142,7 +142,7 @@ private struct StepsView: View {
                 Button { p.one(i) } label: {
                     HStack(alignment: .top, spacing: 9) {
                         Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(p.now == i ? .white : Color(Look.ink)).frame(width: 22, height: 22).background(Color(p.now == i ? Look.blue : Look.press), in: .circle)
-                        VStack(alignment: .leading, spacing: 1) { Words(s.t); if let x = s.s, !below { Words(x, 13, .regular, Look.soft) } }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 1) { Words(s.t); if let x = s.s { Words(x, 13, .regular, Look.soft) } }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                         Spacer(minLength: 0)
                     }.padding(.horizontal, 8).padding(.vertical, below ? 3 : 6).background(Color(p.now == i ? Look.tint : Look.tint.withAlphaComponent(0)), in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityHint("Shows this step")

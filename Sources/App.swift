@@ -24,7 +24,7 @@ class Plate: NSView {
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, NSMenuDelegate {
     static let t3 = "com.t3tools.t3code", inset: CGFloat = 22      // T3's own drawers are 22 px narrower on both sides
-    let store: Store, watcher: ClipboardWatcher, chat: ChatBox, board: NSPasteboard, hot = HotKeys(), loan: Loan, prefs: UserDefaults, cache: URL, sent: URL
+    let store: Store, watcher: ClipboardWatcher, chat: ChatBox, board: NSPasteboard, loan: Loan, prefs: UserDefaults, cache: URL, sent: URL
     /// Everything can be swapped for a test: the clipboard, the way to T3, the folders.
     init(store: Store = Store(), prefs: UserDefaults = .standard, board: NSPasteboard = .general, chat: ChatBox = ChatBox(), cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Handful"), sent: URL = Store.t3Pictures) {
         self.sent = sent; self.board = board; self.store = store; self.prefs = prefs; self.chat = chat; self.cache = cache; watcher = ClipboardWatcher(board: board); loan = Loan(board)
@@ -70,7 +70,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         watcher.onPicture = { [weak self] png in guard let self, self.choices.saves, self.store.saveClipboard(png: png) != nil else { return }; self.fresh() }
         watcher.start(); tidy(); watch(store.savedFolder) { [weak self] in self?.fresh() }; findPasted(); Thumbs.warm(store.recent())
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.tidy() }
-        for s in Slot.all where !bind(s) { say("Another app uses \(s.combo(prefs)?.label ?? ""). Choose other keys in Settings, Shortcuts.", stay: true) }
+        Slot.all.forEach(start)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let b = a.bundleIdentifier, self?.ai(a) != nil { self?.choices.remember(b); self?.chat.wake(a.processIdentifier, b) }
         }
@@ -89,10 +89,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     // MARK: Shortcuts
 
+    var hot = HotKeys()
+    /// The key of an AI app that is turned off is kept, but does nothing: other apps can use it meanwhile.
+    func live(_ s: Slot) -> Bool { if case .app(let n) = s { return choices.isOn(ChatApp.all[n]) }; return true }
     /// Nothing set for this one? Then there is nothing that can go wrong.
     @discardableResult
     private func bind(_ s: Slot) -> Bool {
-        guard let c = s.combo(prefs) else { hot.drop(s.id); return true }
+        guard live(s), let c = s.combo(prefs) else { hot.drop(s.id); return true }
         return hot.set(s.id, c) { [weak self] in
             switch s { case .main(.open): self?.toggle(); case .main(.newest): self?.addNewest(); case .main(.shoot): self?.shoot(); case .main(.choose): self?.shoot(choose: true); case .app(let n): self?.shoot(straight: ChatApp.all[n]) }
         }
@@ -102,6 +105,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         let old = s.combo(prefs); s.save(c, prefs); if bind(s) { return true }
         s.save(old, prefs); bind(s); return false
     }
+    /// More than one at once. First all of them off, because one may get the keys another one has now. When one can't be had, nothing changes. Gives back the keys that were refused.
+    func change(_ all: [(Slot, Combo?)]) -> [Combo] {
+        let old = all.map { ($0.0, $0.0.combo(prefs)) }; func put(_ l: [(Slot, Combo?)]) -> [Combo] { for (s, _) in l { hot.drop(s.id) }; for (s, c) in l { s.save(c, prefs) }; return l.compactMap { bind($0.0) ? nil : $0.0.combo(prefs) } }
+        let bad = put(all); if !bad.isEmpty { _ = put(old) }; return bad
+    }
+    private func start(_ s: Slot) { if !bind(s) { say("Another app uses \(s.combo(prefs)?.label ?? ""). Choose other keys in Settings, Shortcuts.", stay: true) } }
+    func turn(_ c: ChatApp, on: Bool) { choices.turn(c, on: on); if let n = ChatApp.all.firstIndex(of: c) { start(.app(n)) } }
     /// While you press new keys in Settings, the old ones do nothing.
     func pause(_ off: Bool) { for s in Slot.all { if off { hot.drop(s.id) } else { bind(s) } } }
 
@@ -116,11 +126,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         close(); hush(); card?.close(); card = nil
         if let part { model.part = part }; if let app { model.thing = app.name }
         if settings == nil { settings = SettingsWindow(model) }
-        settings?.show()
+        if shows { settings?.show() }
     }
     func showKeys() { showSettings(.shortcuts) }
+    /// You went on: the card goes without opening Settings again, and a row that is still open goes too. Before `hush`, so its message is not in your way.
+    private func clear() { card?.drop(); card = nil; chooser?.cancel(); hush() }
     /// The steps of one permission, in a small card next to System Settings. The window comes back when you are done.
-    func showCard() { settings?.orderOut(nil); card?.close(); card = StepsCard(model) { [weak self] in self?.card = nil; self?.showSettings(.permissions) }; card?.show() }
+    func showCard() { settings?.orderOut(nil); card?.close(); card = StepsCard(model) { [weak self] in self?.card = nil; self?.showSettings(.permissions) }; if shows { card?.show() } }
 
     // MARK: Menu bar
 
@@ -180,7 +192,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func open() {
         guard panel == nil else { return }
-        hush(); chooser?.cancel()
+        clear()
         watcher.check(now: true); findPasted(); watch(store.savedFolder) { [weak self] in self?.fresh() }; target = inFront()
         let win = Self.window(of: target) ?? NSScreen.main?.visibleFrame ?? .zero, id = target?.bundleIdentifier ?? "", docks = self.ai(target)?.box != nil && may(id), known = docks ? remembered(win) : nil
         let size = NSSize(width: known.map { $0.width - 2 * Self.inset } ?? max(420, min(692, win.width - 32)), height: Strip.height)
@@ -291,7 +303,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
-        close(); hush(); watcher.check(now: true); target = inFront()
+        close(); clear(); watcher.check(now: true); target = inFront()
         let list = store.recent(); guard let s = list.first else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
         if ai(target) != nil { return paste([s]) }
         let new = Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty && store.usedIn(s) == nil ? [s] : new
@@ -313,7 +325,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     /// With `choose` it does not go into the chat that is open: you choose the app, and there another chat or a new one. With `straight` it always goes to that app.
     func shoot(choose: Bool = false, straight: ChatApp? = nil) {
         guard !shooting else { return }
-        close(); hush(); chooser?.cancel(); watcher.check(now: true); target = inFront()
+        close(); clear(); watcher.check(now: true); target = inFront()
         guard mayShoot() else {
             let again = prefs.bool(forKey: "askedShoot"); prefs.set(true, forKey: "askedShoot"); askShoot(again)
             return say("\(again ? "Turn on Handful in this list" : "macOS now asks about screen recording. Turn on Handful"), then press \((straight.flatMap(ChatApp.all.firstIndex(of:)).flatMap { Slot.app($0).combo(prefs) } ?? (choose ? Shortcut.choose : .shoot).combo(prefs)).label) again.", stay: true)

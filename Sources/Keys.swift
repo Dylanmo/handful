@@ -30,7 +30,7 @@ struct Combo: Equatable {
 }
 
 /// The shortcuts that work in every app, also in full screen. They need no permission.
-final class HotKeys {
+class HotKeys {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private static var actions: [UInt32: () -> Void] = [:], ready = false
 

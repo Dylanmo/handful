@@ -60,7 +60,7 @@ final class StepPlayer: ObservableObject {
 final class StepsCard: NSPanel, NSWindowDelegate {
     static let bundle = "com.apple.systempreferences"
     private let model: SettingsModel, back: () -> Void
-    private var timer: Timer?, last = NSRect.zero, moved = false, placing = false, ended = false
+    private var timer: Timer?, last = NSRect.zero, moved = false, placing = false, ended = false, over = false
     override var canBecomeKey: Bool { true }
     init(_ m: SettingsModel, back: @escaping () -> Void) {
         model = m; self.back = back
@@ -94,8 +94,8 @@ final class StepsCard: NSPanel, NSWindowDelegate {
         return NSPoint(x: s.maxX - w.maxX >= w.minX - s.minX ? s.maxX - z.width - 8 : s.minX + 8, y: s.minY + 8)
     }
     func windowDidMove(_ n: Notification) { if !placing, isVisible, NSEvent.pressedMouseButtons != 0 { moved = true } }
-    override func close() { guard timer != nil else { return super.close() }; timer?.invalidate(); timer = nil; super.close(); back() }
+    override func close() { let over = over; drop(); if !over { back() } }
     /// Without coming back to Settings, for when something else opens.
-    func drop() { timer?.invalidate(); timer = nil; super.close() }
+    func drop() { over = true; timer?.invalidate(); timer = nil; super.close() }
     override func cancelOperation(_ s: Any?) { close() }
 }

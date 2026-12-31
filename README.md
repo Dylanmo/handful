@@ -14,7 +14,7 @@ On your phone now? Share this page with yourself and open it on your Mac.
 
 ## Get it
 
-**[Download Handful.dmg](https://github.com/dylanmo/handful/releases/latest/download/Handful.dmg)** (free, about 1 MB, macOS 15.4 or later)
+**[Download Handful.dmg](https://github.com/dylanmo/handful/releases/latest/download/Handful.dmg)** (free, about 3 MB, macOS 15.4 or later)
 
 1. Open the file and drag Handful to Applications.
 2. Open Handful. Its icon shows up in the menu bar, and the first time its settings open.
