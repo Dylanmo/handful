@@ -40,8 +40,9 @@ final class Store {
         let b = base ?? home.appendingPathComponent("Library/Application Support/Handful")
         clipFolder = b.appendingPathComponent("Clipboard")
         keptFolder = b.appendingPathComponent("Kept")
-        for f in [clipFolder, keptFolder] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        make()
     }
+    private func make() { for f in [clipFolder, keptFolder] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) } }
 
     /// Where your Mac saves screenshots. Newer macOS writes "location-screenshot", older only "location". Neither set: the Desktop.
     static func screenshotFolder(_ setting: (String) -> String?) -> URL {
@@ -91,7 +92,7 @@ final class Store {
         if let l = list(clipFolder, clip: true).max(by: { $0.date < $1.date }), l.bytes == png.count, (try? Data(contentsOf: l.url)) == png {
             try? FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: l.url.path); forget(l); return l.url
         }
-        let name = "Clipboard \(Self.stamp(date))"
+        let name = "Clipboard \(Self.stamp(date))"; make()      // a cleaner app may have taken the folder
         var u = clipFolder.appendingPathComponent(name + ".png"), n = 2
         while FileManager.default.fileExists(atPath: u.path) { u = clipFolder.appendingPathComponent("\(name) \(n).png"); n += 1 }
         do { try png.write(to: u, options: .atomic); return u } catch { NSLog("Handful: could not save clipboard picture: \(error)"); return nil }
@@ -121,7 +122,7 @@ final class Store {
     /// Gives back the same picture at its new place.
     @discardableResult
     func keep(_ s: Shot) -> Shot? {
-        guard inFolder(s, clipFolder) else { return nil }
+        guard inFolder(s, clipFolder) else { return nil }; make()
         let to = keptFolder.appendingPathComponent(s.url.lastPathComponent)
         guard (try? FileManager.default.moveItem(at: s.url, to: to)) != nil else { return nil }
         return Shot(url: to, date: s.date, bytes: s.bytes, fromClipboard: true)

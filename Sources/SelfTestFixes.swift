@@ -72,6 +72,9 @@ extension SelfTest {
             ok("ADD-25: your own text comes back whole, marked too", l.giveBack(t) && has() && b.string(forType: .string) == "mine" && b.pasteboardItems?.count == 1); let again = l.take(files); ok("ADD-25: a second time too", l.giveBack(again) && has() && b.string(forType: .string) == "mine")
             b.clearContents(); let none = l.take(files); ok("ADD-25: an empty clipboard comes back empty", l.giveBack(none) && (b.types ?? []).isEmpty); Paster.write(files, to: b); ok("ADD-25: copied to stay: no mark, so a clipboard manager keeps it", !has()); b.releaseGlobally() }
 
+        do { let d = Desk("cleaned"), base = d.store.clipFolder.deletingLastPathComponent(); try! fm.removeItem(at: base); ok("ADD-28: Handful's folder deleted while it runs: a copied picture is still saved", d.store.saveClipboard(png: picture(74, 60)) != nil && d.store.recent().count == 1)
+            try? fm.removeItem(at: base); d.may = ["T3"]; d.app.shoot(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-28: and ⌥X works", d.box.got.count == 1 && !d.said.contains { $0.hasPrefix("Couldn't save") }); try? fm.removeItem(at: d.store.keptFolder); ok("ADD-28: and Keep", d.store.recent().first.map { d.store.keep($0) != nil } == true); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }
