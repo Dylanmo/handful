@@ -75,6 +75,8 @@ extension SelfTest {
         do { let d = Desk("cleaned"), base = d.store.clipFolder.deletingLastPathComponent(); try! fm.removeItem(at: base); ok("ADD-28: Handful's folder deleted while it runs: a copied picture is still saved", d.store.saveClipboard(png: picture(74, 60)) != nil && d.store.recent().count == 1)
             try? fm.removeItem(at: base); d.may = ["T3"]; d.app.shoot(); d.wait { !d.said.isEmpty || !d.box.got.isEmpty }; ok("ADD-28: and ⌥X works", d.box.got.count == 1 && !d.said.contains { $0.hasPrefix("Couldn't save") }); try? fm.removeItem(at: d.store.keptFolder); ok("ADD-28: and Keep", d.store.recent().first.map { d.store.keep($0) != nil } == true); d.end() }
 
+        ok("ADD-14: the card says which keys there really are", (2...4).map(SettingsModel.press) == ["Press 1 or 2", "Press 1, 2 or 3", "Press 1 to 4"])
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

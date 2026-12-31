@@ -90,7 +90,7 @@ struct AppsPart: View {
             HStack(spacing: 10) {
                 Card3(title: "Last used", sub: "Now: \(m.lastUsed?.full ?? "")", on: rule == .last) { m.choose(.last) } pic: { RulePicture(rule: .last) }
                 Card3(title: "Always the same", sub: on.first { $0.name == m.c.home }?.full ?? "You choose which one", on: rule == .same) { m.choose(.same) } pic: { RulePicture(rule: .same) }
-                Card3(title: "Ask each time", sub: "Press 1\(on.count > 2 ? ", 2" : "") or \(on.count)", on: rule == .ask) { m.choose(.ask) } pic: { RulePicture(rule: .ask) }
+                Card3(title: "Ask each time", sub: SettingsModel.press(on.count), on: rule == .ask) { m.choose(.ask) } pic: { RulePicture(rule: .ask) }
             }
             if rule == .same {
                 HStack(spacing: 10) { Words("Always to"); Picker("Always to", selection: Binding(get: { m.to?.name ?? "" }, set: { v in m.set { m.c.home = v } })) { ForEach(on, id: \.name) { Text($0.full).tag($0.name) } }.labelsHidden().fixedSize() }.padding(.top, 10).padding(.leading, 4)

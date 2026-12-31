@@ -58,6 +58,8 @@ final class SettingsModel: ObservableObject {
     }
     var lastUsed: ChatApp? { let l = c.byUse(on); return l.first { app.opened($0) != nil } ?? l.first }
     func choose(_ r: Choices.Rule) { set { if r == .same, !on.contains(where: { $0.name == c.home }) { c.home = lastUsed?.name }; c.rule = r } }
+    /// Under "Ask each time": the keys of the row.
+    static func press(_ n: Int) -> String { n > 3 ? "Press 1 to \(n)" : "Press 1\(n > 2 ? ", 2" : "") or \(n)" }
     func turn(_ a: ChatApp, _ on: Bool) { set { app.turn(a, on: on) }; look() }
 
     // MARK: Permissions
