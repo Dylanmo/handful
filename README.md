@@ -14,18 +14,19 @@ On your phone now? Share this page with yourself and open it on your Mac.
 
 ## Get it
 
-**[Download Handful.dmg](https://github.com/dylanmo/handful/releases/latest/download/Handful.dmg)** (free, about 3 MB, macOS 15.4 or later)
-
-1. Open the file and drag Handful to Applications.
-2. Open Handful. Its icon shows up in the menu bar, and the first time its settings open.
-3. Click **Let Handful Add…** next to T3 Code. It shows the steps for your Mac, and [here is why](#the-permission). You do this once.
-4. Go to T3 Code and press **⌥S** (Option and S).
-
-Or with Homebrew, which also gets you new versions with `brew upgrade`:
+There is no ready-made download yet. You build it yourself, which takes about a minute and needs macOS 15.4 or later and Apple's command line tools (`xcode-select --install`).
 
 ```sh
-brew install --cask dylanmo/tap/handful
+git clone https://github.com/dylanmo/handful.git
+cd handful
+./build.sh install
 ```
+
+1. The script runs the checks, puts Handful in the Applications folder of your own account and starts it. Its icon shows up in the menu bar, and the first time its settings open.
+2. Click **Let Handful Add…** next to T3 Code. It shows the steps for your Mac, and [here is why](#the-permission).
+3. Go to T3 Code and press **⌥S** (Option and S).
+
+If you build again, macOS may ask for the permission again. To avoid that, make a file `local.env` with your own certificate: `SIGN="Apple Development: ..."`.
 
 ## Use it
 
@@ -92,20 +93,10 @@ You don't have to believe me: the [code](Sources) is short.
 
 ## Remove it
 
-Quit it from the menu bar. Then delete Handful from Applications, and the folders `~/Library/Application Support/Handful` and `~/Library/Caches/Handful`. With Homebrew: `brew uninstall --zap handful`.
+Quit it from the menu bar. Then delete Handful from the Applications folder of your account, and the folders `~/Library/Application Support/Handful` and `~/Library/Caches/Handful`.
 
 <details>
-<summary>Build it yourself</summary>
-
-It takes about a minute and needs Apple's command line tools (`xcode-select --install`).
-
-```sh
-git clone https://github.com/dylanmo/handful.git
-cd handful
-./build.sh install
-```
-
-This puts Handful in the Applications folder of your own account and starts it. If you build again, macOS may ask for the permission again. To avoid that, make a file `local.env` with your own certificate: `SIGN="Apple Development: ..."`.
+<summary>For developers</summary>
 
 - `./build.sh && build/Handful.app/Contents/MacOS/Handful --selftest` runs the checks. It needs no permission and does not touch your screenshots or clipboard. `./build.sh install` does this first and installs nothing when a check fails.
 - `./livetest.sh <folder>` tests the installed app on the real T3 Code. It takes over mouse, keyboard and clipboard for half a minute. With `APP=<path>` in front it tests another copy.
