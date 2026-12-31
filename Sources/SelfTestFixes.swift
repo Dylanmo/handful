@@ -50,6 +50,12 @@ extension SelfTest {
             d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-01: the next ⌥⇧S takes it again, and then it is used", d.said.first?.hasPrefix("Copied.") == true && d.store.usedIn(a) == "T3"); d.reset()
             let b = saved(d, "b.png", 1); d.may = ["T3"]; d.box.takes = false; d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("AD-15: the app's Paste does not answer: it says so, it stays copied, and it is still new", d.said == [App.refused("T3 Code")] && d.copied == 1 && d.store.usedIn(b) == nil); d.end() }
 
+        do { let d = Desk("drawn", here: [t3, claude]); func draw(_ s: Shot) { let p = Panel(size: NSSize(width: 900, height: Strip.height)), v = Strip(width: 900, host: d.app); v.show(d.store.recent()); v.mark(s, CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)); d.app.panel = p; d.app.strip = v }
+            func onBoard() -> String { (d.board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first?.lastPathComponent ?? "nothing" }
+            d.may = [me, "T3", "Claude"]; for (i, f) in ([t3, nil] as [ChatApp?]).enumerated() { let a = saved(d, "in\(i).png", 9 - Double(i)); d.front = f; draw(a); d.app.addNewest(); d.wait { !d.box.got.isEmpty }; ok("NEW-03: ⌥⇧S with the strip open, \(f == nil ? "from another app" : "in an AI app"): the box goes along", d.box.got == [["in\(i) (1 box)"]] && d.app.strip == nil); spin(1.7); d.reset() }
+            d.may = []; for (i, f) in ([t3, nil] as [ChatApp?]).enumerated() { let a = saved(d, "copy\(i).png", 5 - Double(i)); d.front = f; draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: copied instead, \(f == nil ? "from another app" : "in an AI app"): the same", onBoard() == "copy\(i) (1 box).png"); d.reset() }
+            d.open = [:]; let a = saved(d, "shut.png", 1); draw(a); d.app.addNewest(); d.wait { !d.said.isEmpty }; ok("NEW-03: no app open: the same", onBoard() == "shut (1 box).png"); d.end() }
+
         try? fm.removeItem(at: tmp); return bad
     }
 }

@@ -58,7 +58,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         for c in list { if let a = opened(c) { return .chat(a, c) } }
         return list.count == 1 ? .closed(list[0]) : .nowhere
     }
-    private(set) var panel: Panel?, strip: Strip?, peekPanel: Panel?, toast: Panel?, settings: SettingsWindow?, card: StepsCard?, chooser: Chooser?
+    var panel: Panel?, strip: Strip?        // a test puts its own here, that is never on the screen
+    private(set) var peekPanel: Panel?, toast: Panel?, settings: SettingsWindow?, card: StepsCard?, chooser: Chooser?
     private var item: NSStatusItem?, watched: [URL: DispatchSourceFileSystemObject] = [:], waiting: [URL: DispatchWorkItem] = [:], follow: Timer?
     private var target: NSRunningApplication?, home = NSPoint.zero, met: pid_t?
 
@@ -290,8 +291,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
 
     func copy(_ shots: [Shot]) { copy(shots, "") }
     /// `instead` is what it says when copying was not the plan: what happened, and what to do now.
-    private func copy(_ shots: [Shot], _ instead: String, more: String = "") {
-        let boxes = strip?.boxes ?? [:], app = fits, cache = cache
+    private func copy(_ shots: [Shot], _ instead: String, more: String = "", boxes: [URL: [CGRect]]? = nil) {
+        let boxes = boxes ?? strip?.boxes ?? [:], app = fits, cache = cache
         close()     // first, because a big picture with boxes needs a moment
         work.async {
             let urls = Self.files(shots, boxes, for: app, cache: cache)
@@ -310,6 +311,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     }
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
+        let boxes = strip?.boxes ?? [:]     // before the strip closes: what you drew goes along
         close(); clear(); watcher.check(now: true); target = inFront()
         let all = store.recent(), list = all.filter(Store.sure), copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
         if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }
@@ -318,7 +320,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
         // Never one that you used already: that is not new, and you would not see that it went in again
         let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
         guard !shots.isEmpty else { if !shut() { say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }; return }
-        if inside { paste(shots) } else { bring(shots) }
+        if inside { paste(shots, boxes: boxes) } else { bring(shots, boxes: boxes) }
     }
 
     // MARK: One key: take a screenshot, straight into the chat
@@ -384,10 +386,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     private func start(_ c: ChatApp) { if let b = here(c) { launch(b) }; say(Self.opens(c.full), stay: true) }
     var launch: (String) -> Void = { b in if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) { NSWorkspace.shared.openApplication(at: u, configuration: NSWorkspace.OpenConfiguration()) } }
     /// On the clipboard to stay, in a size this app takes.
-    private func ready(_ shots: [Shot], for app: ChatApp, then: @escaping (Int) -> Void) {
+    private func ready(_ shots: [Shot], for app: ChatApp, boxes: [URL: [CGRect]] = [:], then: @escaping (Int) -> Void) {
         let cache = cache
         work.async {
-            let urls = Self.files(shots, [:], for: app, cache: cache)
+            let urls = Self.files(shots, boxes, for: app, cache: cache)
             DispatchQueue.main.async {
                 guard !urls.isEmpty else { return self.say(Self.lost(shots.count)) }
                 self.watcher.check(now: true); Paster.write(urls, to: self.board); self.loan.leave(); self.watcher.ignoreCurrent(); then(urls.count)
@@ -405,39 +407,40 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
     static let noBox = "No message box found. Open a chat, then press ⌘V.", noCursor = "Not added yet. Click in the message box, then press ⌘V.", changed = "Not added: the clipboard changed. Try again."
     var link: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     /// To where the rule says, wherever you are now.
-    private func bring(_ shots: [Shot], _ g: Goal? = nil, taken: Bool = false) {
+    private func bring(_ shots: [Shot], _ g: Goal? = nil, taken: Bool = false, boxes: [URL: [CGRect]] = [:]) {
         switch g ?? goal(from: target) {
-        case .chat(let a, let c): put(shots, a, c)
-        case .closed(let c): ready(shots, for: c) { _ in self.say(Self.closed(c.full), stay: true) }
-        case .stay: copy(shots)
-        case .nowhere: copy(shots, apps().isEmpty ? "" : Self.noneOpen)
+        case .chat(let a, let c): put(shots, a, c, boxes)
+        case .closed(let c): ready(shots, for: c, boxes: boxes) { _ in self.say(Self.closed(c.full), stay: true) }
+        case .stay: copy(shots, "", boxes: boxes)
+        case .nowhere: copy(shots, apps().isEmpty ? "" : Self.noneOpen, boxes: boxes)
         case .ask: pick(shots, taken: taken) { p in
-            guard case .app(let c)? = p else { return self.copy(shots) }
-            if let a = self.opened(c) { self.put(shots, a, c) } else { self.ready(shots, for: c) { _ in self.start(c) } }
+            guard case .app(let c)? = p else { return self.copy(shots, "", boxes: boxes) }
+            if let a = self.opened(c) { self.put(shots, a, c, boxes) } else { self.ready(shots, for: c, boxes: boxes) { _ in self.start(c) } }
         }
         }
     }
     /// Into the chat that is open in this app. Without permission for it the app still comes to the front, and you press ⌘V.
-    private func put(_ shots: [Shot], _ a: NSRunningApplication, _ c: ChatApp) {
+    private func put(_ shots: [Shot], _ a: NSRunningApplication, _ c: ChatApp, _ boxes: [URL: [CGRect]]) {
         let b = a.bundleIdentifier ?? c.bundles[0], far = target?.processIdentifier != a.processIdentifier && apps().count > 1
         guard allowed(b) else {
-            return ready(shots, for: c) { n in
+            return ready(shots, for: c, boxes: boxes) { n in
                 self.chat.raise(a) { ok in if ok { self.store.markUsed(shots, app: c.name) }; let gone = ok ? self.gone(c, b) : ""; self.say(ok ? Self.copied(n, of: shots.count) + c.note(n) + gone : Self.away(c.full), stay: !ok || !gone.isEmpty) }
             }
         }
         chat.raise(a) { [weak self] ok in
-            guard let self else { return }; guard ok else { return self.copy(shots, Self.away(c.full)) }
-            self.target = a; self.send(shots, to: a.processIdentifier, c.name, chatty: c == .t3, seconds: 4, back: a, tell: far)
+            guard let self else { return }; guard ok else { return self.copy(shots, Self.away(c.full), boxes: boxes) }
+            self.target = a; self.send(shots, to: a.processIdentifier, c.name, chatty: c == .t3, seconds: 4, back: a, tell: far, boxes: boxes)
         }
     }
-    func paste(_ shots: [Shot]) {
+    func paste(_ shots: [Shot]) { paste(shots, boxes: nil) }
+    private func paste(_ shots: [Shot], boxes: [URL: [CGRect]]?) {
         guard pastes else {
-            store.markUsed(shots, app: targetName); return copy(shots, "", more: gone(ai(target), target?.bundleIdentifier))
+            store.markUsed(shots, app: targetName); return copy(shots, "", more: gone(ai(target), target?.bundleIdentifier), boxes: boxes)
         }
-        send(shots, to: target?.processIdentifier, targetName, chatty: inT3)
+        send(shots, to: target?.processIdentifier, targetName, chatty: inT3, boxes: boxes)
     }
-    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5, back: NSRunningApplication? = nil, tell: Bool = false) {
-        let cache = cache, boxes = strip?.boxes ?? [:], app: ChatApp? = chatty ? .t3 : known(target), bundle = target?.bundleIdentifier
+    func send(_ shots: [Shot], to pid: pid_t?, _ name: String, chatty: Bool, seconds: Double = 1.5, back: NSRunningApplication? = nil, tell: Bool = false, boxes: [URL: [CGRect]]? = nil) {
+        let cache = cache, boxes = boxes ?? strip?.boxes ?? [:], app: ChatApp? = chatty ? .t3 : known(target), bundle = target?.bundleIdentifier
         close()     // first, because a picture over 10 MB needs half a second to get smaller
         work.async {
             let urls = Self.files(shots, boxes, for: app ?? self.browser(self.target), cache: cache)
