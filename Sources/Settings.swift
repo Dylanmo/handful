@@ -80,6 +80,12 @@ final class SettingsModel: ObservableObject {
     /// In macOS's own list it does not matter whether you turned the app on here.
     var kind: StepBook.Kind { let t = what; return t == "shot" ? .screen : !perApp ? .switch : ChatApp.all.contains { $0.name != t && may[$0.name] == true } ? .more : .first }
     var steps: StepBook? { StepBook.make(kind, app: chat(what).map(shown) ?? "", era: era) }
+    /// The steps in the window. As long as macOS still has to ask, the blue button there has another name.
+    var windowSteps: StepBook? {
+        guard let b = steps, asks, let one = b.steps.first else { return steps }; let c = b.clip
+        let l = [ClipBook.Step(t: "Click “Ask for Permission” below", s: "macOS then asks. Click “Open System Settings” in that question.", at: one.at, still: one.still)] + b.steps.dropFirst()
+        return StepBook(book: b.book, clip: ClipBook.Clip(id: c.id, title: c.title, line: c.line, say: l.map { $0.t + "." }.joined(separator: " "), dur: c.dur, stills: c.stills, coming: c.coming, keys: c.keys, n: c.n, steps: l), steps: l)
+    }
     var versionText: String { "\(version.majorVersion).\(version.minorVersion)\(version.patchVersion > 0 ? ".\(version.patchVersion)" : "")" }
     /// macOS asks by itself only the first time for screenshots, and never in a good way from 27.3: its question offers "Allow Until Tomorrow".
     var asks: Bool { !ok(what) && (what == "shot" ? !app.prefs.bool(forKey: "askedShoot") : !perApp) }

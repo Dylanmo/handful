@@ -176,7 +176,7 @@ struct PermissionsPart: View {
         let t = m.what, ok = m.ok(t), all = m.things, wide = all.count > 4 ? 3 : all.count
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: max(2, wide)), spacing: 8) { ForEach(all, id: \.self) { tile($0) } }
         VStack(alignment: .leading, spacing: 2) { Words(m.title(t), 15, .semibold); Words("The steps for macOS \(m.versionText), which this Mac has", 13, .regular, Look.soft) }.padding(EdgeInsets(top: 16, leading: 4, bottom: 10, trailing: 4))
-        if let b = m.steps { StepsView(p: m.player(b), done: ok, move: m.app.shows, below: false).id(m.stepsKey) }
+        if let b = m.windowSteps { StepsView(p: m.player(b), done: ok, move: m.app.shows, below: false).id("\(m.stepsKey)\(m.asks)") }
         HStack(spacing: 12) {
             let b = Button(m.asks ? "Ask for Permission" : "Open System Settings") { m.openPage() }.controlSize(.large)
             if ok { b } else { b.buttonStyle(.borderedProminent).tint(Color(Look.blue)) }
