@@ -41,6 +41,7 @@ brew install --cask dylanmo/tap/handful
 | **⌥⇧X** | takes a screenshot, then you choose the chat and press ⌘V |
 | **Space** | looks closer. Drag over the large picture to draw boxes with a number, so you can write "2 is too small" |
 
+- macOS saves a new screenshot only when the small picture in the corner is gone. Press ⌥⇧S before that and Handful adds nothing: it asks you to press again.
 - The four shortcuts with ⌥ work in every app, and T3 Code comes to the front by itself. You can change them: menu bar, Settings, Shortcuts.
 - With **⌥X** and **⌥⇧X** you drag over an area, or press Space for a whole window. **⌥X** uses the chat you had open last. **⌥⇧X** opens T3 Code's search (⌘K), so you can choose a chat or start a new one.
 - **Do you use more than one AI app?** Inside one, a screenshot always goes into the chat that is open there. From any other app it goes to the one you used last. In Settings, Apps you can change that to always the same one, or to choose each time with 1, 2 or 3. With **⌥⇧X** you always choose.

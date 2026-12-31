@@ -30,7 +30,7 @@ extension SelfTest {
             app.running = { [unowned self] b in ChatApp.of(b).flatMap { self.open[$0] } }; app.may = { [unowned self] b in b.map { x in may.contains(ChatApp.of(x)?.name ?? self.open.first { $0.value.bundleIdentifier == x }?.key.name ?? x) } ?? may.contains("all") }
             app.known = { [unowned self] a in a?.processIdentifier == getpid() ? front : self.open.first { $0.value.processIdentifier == a?.processIdentifier }?.key }; app.browser = { [unowned self] _ in web ? Browser.files : nil }
             app.inFront = { [unowned self] in box.raised > 0 && last != nil ? last : NSRunningApplication.current }; app.link = { [unowned self] in links.append($0.absoluteString); return true }; app.launch = { [unowned self] in launched.append($0) }
-            app.mayShoot = { true }; app.askShoot = { _ in }; box.front = { [unowned self] in last = $0 }
+            app.mayShoot = { true }; app.floats = { false }; app.askShoot = { _ in }; box.front = { [unowned self] in last = $0 }
             app.capture = { [unowned self] to, done in size += 1; try! picture(size, 60).write(to: to); done() }
         }
         var last: NSRunningApplication?, size = 200

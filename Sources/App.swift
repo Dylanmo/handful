@@ -301,10 +301,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, StripHost, N
             }
         }
     }
+    /// macOS saves a screenshot only when its small floating picture goes. Until then the newest file is the one before it. Swapped in a test.
+    var floats: () -> Bool = { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.screencaptureui").contains { App.shown(CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [], $0.processIdentifier) } }
+    /// Its tool runs only around a screenshot. So anything of it that you can see counts, on any layer: only owners and sizes are read.
+    static func shown(_ list: [[String: Any]], _ pid: pid_t) -> Bool {
+        list.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowAlpha as String] as? Double ?? 1 > 0 && ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }.map { $0.width > 20 && $0.height > 20 } ?? false }
+    }
     /// The newest one goes straight into the chat, without the strip. From another app the AI app comes to the front, and everything new goes along: you took those there, for the chat.
     func addNewest() {
         close(); clear(); watcher.check(now: true); target = inFront()
-        let all = store.recent(), list = all; guard !all.isEmpty else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
+        let all = store.recent(), list = all, copied = all.first.map { $0.fromClipboard && Date().timeIntervalSince($0.date) < 10 } ?? false
+        if !copied, floats() { return say("Your new screenshot is not saved yet. When the small picture in the corner is gone, press \(Shortcut.newest.combo(prefs).label) again.", stay: true) }
+        guard !all.isEmpty else { return store.blocked ? say("Handful can't read your screenshot folder. Allow it in System Settings, Files & Folders.", stay: true) : say("No screenshots yet") }
         // Never one that you used already: that is not new, and you would not see that it went in again
         let inside = ai(target) != nil, newest = list.prefix(1).filter { store.usedIn($0) == nil }, new = inside ? [] : Array(Store.fresh(list) { store.usedIn($0) != nil }.reversed()), shots = new.isEmpty ? newest : new
         guard !shots.isEmpty else { return say("No new screenshots. Press \(Shortcut.open.combo(prefs).label) to pick an older one.") }

@@ -248,7 +248,7 @@ enum SelfTest {
         func settle(_ n: Int) { let t = Date(); while good.got.count + told.count < n, Date().timeIntervalSince(t) < 5 { spin(0.02) } }
         b3.clearContents(); b3.setString("mine", forType: .string); away.watcher.ignoreCurrent()
         ok("it looks for T3 itself, not for the app in front", away.opened(.t3)?.processIdentifier == NSRunningApplication.runningApplications(withBundleIdentifier: App.t3).first?.processIdentifier && away.inFront()?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier)
-        let me = NSRunningApplication.current; away.inFront = { me }; away.running = { $0 == App.t3 ? me : nil }; away.here = { $0 == .t3 ? App.t3 : nil }; away.shows = false; away.may = { _ in true }
+        let me = NSRunningApplication.current; away.inFront = { me }; away.running = { $0 == App.t3 ? me : nil }; away.here = { $0 == .t3 ? App.t3 : nil }; away.shows = false; away.floats = { false }; away.may = { _ in true }
         away.addNewest(); settle(1); ok("⌥⇧S in another app: T3 comes to the front and gets everything new, oldest first", good.raised == 1 && good.got == [[name(f2), name(f1)]] && told.isEmpty)
         spin(1.7); ok("your clipboard is back after that", b3.string(forType: .string) == "mine")
         away.addNewest(); settle(2); ok("nothing new: it says so, and T3 stays where it is", told == ["No new screenshots. Press ⌥S to pick an older one."] && good.raised == 1); told = []; good.got = []
