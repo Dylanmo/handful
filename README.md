@@ -17,8 +17,8 @@ On your phone now? Share this page with yourself and open it on your Mac.
 **[Download Handful.dmg](https://github.com/dylanmo/handful/releases/latest/download/Handful.dmg)** (free, about 1 MB, macOS 15.4 or later)
 
 1. Open the file and drag Handful to Applications.
-2. Open Handful. Its icon shows up in the menu bar, there is no window.
-3. Allow it to add pictures to T3 Code for you. It shows the steps, and [here is why](#the-permission). You do this once.
+2. Open Handful. Its icon shows up in the menu bar, and the first time its settings open.
+3. Click **Let Handful Add…** next to T3 Code. It shows the steps for your Mac, and [here is why](#the-permission). You do this once.
 4. Go to T3 Code and press **⌥S** (Option and S).
 
 Or with Homebrew, which also gets you new versions with `brew upgrade`:
@@ -41,8 +41,9 @@ brew install --cask dylanmo/tap/handful
 | **⌥⇧X** | takes a screenshot, then you choose the chat and press ⌘V |
 | **Space** | looks closer. Drag over the large picture to draw boxes with a number, so you can write "2 is too small" |
 
-- The four shortcuts with ⌥ work in every app, and T3 Code comes to the front by itself. You can change them: menu bar, Keyboard Shortcuts.
+- The four shortcuts with ⌥ work in every app, and T3 Code comes to the front by itself. You can change them: menu bar, Settings, Shortcuts.
 - With **⌥X** and **⌥⇧X** you drag over an area, or press Space for a whole window. **⌥X** uses the chat you had open last. **⌥⇧X** opens T3 Code's search (⌘K), so you can choose a chat or start a new one.
+- **Do you use more than one AI app?** Inside one, a screenshot always goes into the chat that is open there. From any other app it goes to the one you used last. In Settings, Apps you can change that to always the same one, or to choose each time with 1, 2 or 3. With **⌥⇧X** you always choose.
 - It also shows screenshots that you only copied, so three copies in a row are three pictures and not just the last one.
 - Screenshots you used get small and lose their letter. So A is always the newest one you have not used.
 - The boxes go on a copy. Your screenshot itself does not change.
@@ -50,7 +51,7 @@ brew install --cask dylanmo/tap/handful
 
 ## The permission
 
-Handful needs your permission to find the message box in T3 Code and add your screenshots to it. It shows the steps for your version of macOS. You can find them again in its menu, "Let Handful Add to T3 Code…".
+Handful needs your permission to find the message box in T3 Code and add your screenshots to it. It shows the steps for your version of macOS, and stays next to System Settings until it is allowed. You can find them again: menu bar, Settings, Permissions.
 
 | macOS | Page in System Settings, Privacy & Security |
 |---|---|
@@ -58,7 +59,7 @@ Handful needs your permission to find the message box in T3 Code and add your sc
 | 27.0 to 27.2 | Device Control and Data Access |
 | 27.3 and later | System & App Protection Override: +, Handful, Choose Apps, T3 Code, Always |
 
-<img src="docs/permission.png" width="454" alt="The window with the steps for macOS 27.3">
+<img src="docs/permission.png" width="424" alt="The card with the steps for macOS 27.3">
 
 From macOS 27.3 you give it access to T3 Code only. Older versions have one switch for all apps together. Handful still adds only to the AI apps it knows. Everywhere else, and without your permission, it copies and you press ⌘V.
 
@@ -68,12 +69,12 @@ For **⌥X** and **⌥⇧X** macOS asks for one more permission the first time y
 
 - It sends nothing. There is no network code in it, so it also can't tell you about a new version. For that, click Watch, Custom, Releases at the top of this page.
 - It reads the folder where your Mac saves screenshots and changes nothing in it. If that is the Desktop, it only looks at real screenshots.
-- It saves pictures you copy. It skips copies that contain text or a link.
-- Pictures you copy, and screenshots you take with ⌥X or ⌥⇧X, are stored in Handful's own folder: `~/Library/Application Support/Handful`. After 2 days they go to the Trash. To keep one: right-click, Keep.
+- It saves pictures you copy. It skips copies that contain text or a link, and what a password app marks as secret. You can turn this off: Settings, Screenshots.
+- Pictures you copy, and screenshots you take with ⌥X or ⌥⇧X, are stored in Handful's own folder: `~/Library/Application Support/Handful`. After 2 days they go to the Trash. You can make that 1 or 7 days. To keep one: right-click, Keep.
 - To add a picture, it uses your clipboard for a moment and then puts back what was on it.
 - In T3 Code it looks where the message box is, not at what you write.
 - To see which screenshots you pasted yourself, it compares them with the pictures T3 Code keeps in `~/.t3/userdata/attachments`. It looks at the size first and only opens a picture of exactly the same size. It keeps nothing from there and changes nothing.
-- It starts with your Mac, so it doesn't miss a screenshot. Turn that off in its menu: Open at Login.
+- It starts with your Mac, so it doesn't miss a screenshot. You can turn that off: Settings, General.
 
 You don't have to believe me: the [code](Sources) is short.
 

@@ -119,7 +119,26 @@ extension SelfTest {
             func right() -> Bool { win.title == p.rawValue && win.toolbar?.selectedItemIdentifier?.rawValue == p.rawValue && win.contentLayoutRect.width == 680 && abs(win.contentLayoutRect.height - need) < 1 }
             s.wait(right); highs.append(need); ok("\(p.rawValue): the title, the button on top and the height follow (\(Int(need)) high)", right())
         }
-        ok("each part is as high as it needs", Set(highs.map { Int($0) }).count >= 5 && highs.allSatisfy { $0 > 200 && $0 < 780 }); win.close()
+        ok("each part is as high as it needs", Set(highs.map { Int($0) }).count >= 5 && highs.allSatisfy { $0 > 200 && $0 < 780 })
+        // Presses what is in the window, the way VoiceOver does. The window stands far off the screen
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString); win.setFrameOrigin(NSPoint(x: -9000, y: -9000)); win.orderFrontRegardless()
+        func get(_ o: NSObject, _ k: String) -> Any? { let q = NSSelectorFromString(k); return o.responds(to: q) ? o.perform(q)?.takeUnretainedValue() : nil }
+        func inside(_ v: Any, _ deep: Int = 0) -> [NSObject] { guard deep < 40, let e = v as? NSObject else { return [] }; return [e] + ((get(e, "accessibilityChildren") as? [Any]) ?? []).flatMap { inside($0, deep + 1) } }
+        func label(_ e: NSObject) -> String { (get(e, "accessibilityLabel") as? String ?? "") + (get(e, "accessibilityTitle") as? String ?? "") }
+        func find(_ role: String, _ n: String) -> NSObject? { inside(win.contentView!).first { get($0, "accessibilityRole") as? String == role && label($0).hasPrefix(n) } }
+        func see(_ part: Part) { m.part = part; RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+        /// Presses it and waits until this is so.
+        func click(_ role: String, _ n: String, _ then: () -> Bool) -> Bool { s.wait { find(role, n) != nil }; guard let e = find(role, n) else { print("      not in the window: \(n)"); return false }; _ = (e as AnyObject).accessibilityPerformPress?(); s.wait(then); return then() }
+        let set = s.app.choices, box = "AXCheckBox", button = "AXButton"; s.here = [t3, claude, gpt]; s.may = ["T3"]; m.era = .perApp; m.look(now: true); set.home = nil; m.set {}
+        see(.apps); ok("Apps: a switch turns that app off, and on", click(box, "Claude") { !set.isOn(claude) } && click(box, "Claude") { set.isOn(claude) }); ok("the switch for the browser", click(box, "AI chats in the browser") { set.web } && click(box, "AI chats in the browser") { !set.web })
+        ok("the three pictures change the rule", click(button, "Always the same") { set.rule == .same && set.home != nil } && click(button, "Ask each time") { set.rule == .ask } && click(button, "Last used") { set.rule == .last })
+        ok("an app that is not here can't be turned on", get(find(box, "Gemini")!, "accessibilityLabel") != nil && (find(box, "Gemini")! as AnyObject).isAccessibilityEnabled?() == false); ok("“Let Handful Add…” goes to the steps of that app", click(button, "Let Handful Add") { m.part == .permissions && m.what == "Claude" })
+        s.wait { find(button, "Let Handful add to T3 Code") != nil }; ok("Permissions: says out loud what is allowed", find(button, "Let Handful add to T3 Code, allowed") != nil && find(button, "Let Handful add to Claude, not allowed") != nil); ok("a click on another one shows its steps", click(button, "Let Handful add to ChatGPT") { m.what == "ChatGPT" })
+        see(.shortcuts); ok("Shortcuts: a click waits for new keys, a second click stops", click(button, "Add new screenshots") { m.recording == .main(.newest) } && click(button, "Add new screenshots") { m.recording == nil })
+        see(.screenshots); ok("Screenshots: copied pictures off, and on", click(box, "Also save pictures you copy") { !set.saves } && click(box, "Also save pictures you copy") { set.saves }); ok("7 days", click("AXRadioButton", "7 days") { set.days == 7 })
+        see(.general); ok("General: dark, light, and the same as the Mac", click(button, "Dark") { m.look == 2 } && click(button, "Light") { m.look == 1 } && click(button, "Same as the Mac") { m.look == 0 })
+        see(.how); ok("How it works: six clips, and a way to all keys", inside(win.contentView!).filter { $0 is ClipView }.count == 6 && click(button, "Show All Keys") { m.part == .shortcuts }); see(.about); ok("About: both buttons, and no link that leads nowhere", find(button, "Tell Me What Is Missing") != nil && find(button, "See the Code") != nil)
+        m.record(.main(.open)); win.close(); ok("closing the window while it waits for keys: they work again", m.recording == nil && !win.isVisible); m.part = .about
         let scenes = RuleScene.all([t3, claude], rule: .last, to: claude, web: false); ok("the moving picture plays your rule", scenes.count == 3 && scenes[0].end == .app(1) && scenes[0].said.contains("Claude, the one you used last") && RuleScene.all([t3, claude], rule: .ask, to: claude, web: false)[0].asks && RuleScene.all([t3, claude], rule: .ask, to: claude, web: true)[0].end == .stay && RuleScene.all([], rule: .last, to: nil, web: false)[0].end == .copied && RuleScene.all([t3], rule: .ask, to: t3, web: false)[0].asks == false)
         ok("the pictures and clips are in the app", Res.clips != nil && (1...4).allSatisfy { Res.url("making/make\($0).jpg") != nil } && ChatApp.all.allSatisfy { Res.url("apps/\($0.name.lowercased()).png") != nil })
         // The menu: where it goes
